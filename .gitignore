@@ -1,0 +1,27 @@
+# Credentials never belong in the repo. These patterns are a backstop in case one is dropped
+# here by mistake.
+*.key
+*.pem
+*.p12
+*.cer
+*.crt
+*.env
+secrets/
+web-token
+
+# Build output
+build/
+/nogt
+/nogt.exe
+*.test
+
+# Test and profiling output
+*.out
+coverage.*
+*.prof
+
+# macOS
+.DS_Store
+
+# Claude Code's per-person settings
+.claude/settings.local.json

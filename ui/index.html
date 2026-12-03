@@ -1,0 +1,1099 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>nogt</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/any-192.png">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfaf8">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161513">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="nogt">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="/ui.css">
+<style>
+  header .meta { color: var(--mute); font-size: .8rem; }
+  .iconbtn { border: 0; background: none; padding: .3rem; color: var(--mute); display: inline-flex; border-radius: 6px; }
+  .iconbtn svg { width: 18px; height: 18px; display: block; }
+  .iconbtn.on { color: var(--fg); }
+  body.detail #machinesLink { display: none; }
+  #send { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; }
+  #send.busy { opacity: .75; cursor: progress; }
+  #send.busy::before { content: ""; width: .8em; height: .8em; border-radius: 50%; border: 2px solid currentColor;
+                       border-right-color: transparent; animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #text.sending { opacity: .55; }
+  main { padding: .5rem max(1rem, env(safe-area-inset-right)) 2rem max(1rem, env(safe-area-inset-left)); max-width: 52rem; margin: 0 auto; }
+  h2 { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--mute); margin: 1.2rem 0 .4rem; font-weight: 600; }
+  .card { display: block; width: 100%; text-align: left; background: var(--card); border: 1px solid var(--line);
+          border-radius: 10px; padding: .65rem .8rem; margin-bottom: .5rem; }
+  a.card, a.rowitem, a.tile { color: inherit; text-decoration: none; }
+  @media (pointer: coarse) { .iconbtn, .rowitem { min-height: var(--tap); min-width: var(--tap); align-items: center; justify-content: center; } }
+  .card.attn { border-color: var(--amber); }
+  /* list styles: cards (above), rows, tiles */
+  .toolbar { justify-content: space-between; margin-top: .45rem; }
+  .seg.icons button { padding: .38rem .5rem; display: inline-flex; align-items: center; }
+  .seg.icons svg { width: 16px; height: 16px; display: block; }
+  .dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--line); flex: none; }
+  .dot.running { background: var(--green); }
+  .dot.attn { background: var(--amber); }
+  .rows { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-bottom: .5rem; }
+  .rowitem { display: flex; align-items: center; gap: .55rem; width: 100%; text-align: left; border: 0; border-radius: 0;
+             border-bottom: 1px solid var(--line); background: none; padding: .5rem .7rem; }
+  .rowitem:last-child { border-bottom: 0; }
+  .rowitem .name { flex: 0 1 auto; }
+  .rowitem .sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rowitem.attn .name { color: var(--amber); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: .55rem; margin-bottom: .5rem; }
+  .tile { display: flex; flex-direction: column; gap: .3rem; min-width: 0; text-align: left; background: var(--card);
+          border: 1px solid var(--line); border-radius: 10px; padding: .55rem .65rem; }
+  .tile.attn { border-color: var(--amber); }
+  .tile .row { gap: .45rem; align-items: center; }
+  .tile pre { margin: 0; font: 11px/1.35 var(--mono); color: var(--mute); white-space: pre; overflow: hidden; height: 10.8em;
+              display: flex; flex-direction: column; justify-content: flex-end; }
+  body.tiles main { max-width: 92rem; }
+  .row { display: flex; align-items: baseline; gap: .5rem; }
+  .name { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { color: var(--mute); font-size: .8rem; }
+  .pill { font-size: .72rem; font-weight: 600; padding: .1rem .45rem; border-radius: 99px; white-space: nowrap; background: var(--pill-bg); color: var(--pill-fg); }
+  .pill.needs_approval, .pill.waiting { background: var(--amber-bg); color: var(--amber-ink); }
+  .pill.running { background: var(--green-bg); color: var(--green-ink); }
+  .preview { font: 12px/1.35 var(--mono); color: var(--mute); margin-top: .35rem; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  #detail { display: none; }
+  body.detail #list { display: none; }
+  #ver { color: var(--mute); font-size: .7rem; text-align: center; padding: 1.5rem 0 .5rem; font-variant-numeric: tabular-nums; }
+  body.detail #ver { display: none; }
+  /* offline: muted text and a dashed edge, not faded, so it stays readable */
+  .card.off, .tile.off { border-style: dashed; }
+  .off .name, .off .preview, .off pre { color: var(--mute); }
+  .pill.offline { background: var(--amber-bg); color: var(--amber-ink); }
+  #stale { margin: .35rem 0; padding: .35rem .6rem; border-radius: 6px; font-size: .8rem; color: var(--amber-ink); background: var(--amber-bg); }
+  body.detail #detail { display: block; }
+  pre#out { font: 12px/1.35 var(--mono); background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+            padding: .6rem .7rem; margin: .5rem 0; white-space: pre-wrap; word-break: break-word;
+            height: var(--screen-h, calc(100dvh - 19rem)); min-height: 12rem; overflow-y: auto; }
+  #jump { display: none; position: fixed; right: 1rem; bottom: calc(var(--below-screen, 14rem) + 1rem); }
+  /* Terminal | Changes */
+  .panebar { margin-top: .45rem; }
+  #paneSeg button { display: inline-flex; align-items: center; gap: .35rem; font-size: .82rem; padding: .38rem .65rem; }
+  #paneSeg .ic svg { width: 15px; height: 15px; display: block; }
+  #paneSeg .count { font-variant-numeric: tabular-nums; }
+  #paneSeg .count:not(:empty)::before { content: "· "; }
+  #changes { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin: .5rem 0;
+             height: var(--screen-h, calc(100dvh - 21rem)); min-height: 12rem; overflow: auto; }
+  #changes .head { display: flex; align-items: center; gap: .5rem; padding: .5rem .7rem; border-bottom: 1px solid var(--line);
+                   color: var(--mute); font-size: .8rem; position: sticky; top: 0; background: var(--card); }
+  #changes .head .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #changes .head button { padding: .2rem .55rem; font-size: .8rem; }
+  #changes .empty { padding: 1.5rem .7rem; }
+  .chg { display: flex; gap: .55rem; align-items: baseline; width: 100%; text-align: left; border: 0; border-radius: 0;
+         border-bottom: 1px solid var(--line); background: none; padding: .5rem .7rem; }
+  .chg .st { font: 600 11px var(--mono); width: 1rem; color: var(--mute); flex: none; }
+  .chg .st.new, .chg .st.added { color: var(--green-ink); }
+  .chg .st.deleted { color: var(--red); }
+  .chg .path { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 13px var(--mono); }
+  .chg .path .dir { color: var(--mute); }
+  .chg .num { font: 12px var(--mono); white-space: nowrap; }
+  .num .a { color: var(--green-ink); } .num .d { color: var(--red); } .num .b { color: var(--mute); }
+  pre.diff { margin: 0; padding: .4rem 0; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  pre.diff span { display: block; padding: 0 .7rem 0 1.4rem; text-indent: -.7rem; }
+  pre.diff .add { background: rgba(21,128,61,.13); }
+  pre.diff .del { background: rgba(192,57,43,.13); }
+  pre.diff .hunk { color: var(--blue); }
+  pre.diff .meta { color: var(--mute); }
+  #changes .find { flex: 1; min-width: 0; padding: .35rem .55rem; border-radius: 7px; background: var(--bg); }
+  #changes .sect { padding: .55rem .7rem .3rem; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); font-weight: 600; }
+  #changes .about { padding: .65rem .7rem; border-bottom: 1px solid var(--line); font-size: .85rem; }
+  #changes .about .name { font-weight: 600; margin-right: .5rem; }
+  #changes .about a { color: var(--blue); text-decoration: none; overflow-wrap: anywhere; white-space: nowrap; }
+  #changes .about a svg { width: 12px; height: 12px; vertical-align: -1px; margin-left: .2rem; }
+  #changes .about p { margin: .25rem 0 0; color: var(--mute); }
+  #changes .more { padding: .6rem .7rem; color: var(--mute); font-size: .82rem; }
+  #changes .seg button { padding: .2rem .55rem; font-size: .78rem; }
+  pre.src { margin: 0; padding: .4rem 0; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; counter-reset: ln; tab-size: 4; }
+  pre.src span { display: block; position: relative; padding: 0 .7rem 0 3.4em; min-height: 1.45em; }
+  pre.src span::before { counter-increment: ln; content: counter(ln); position: absolute; left: 0; width: 2.6em; text-align: right;
+                         color: var(--mute); opacity: .6; }
+  .md { padding: .3rem 1rem 1rem; font-size: .92rem; line-height: 1.55; overflow-wrap: anywhere; }
+  .md h1, .md h2, .md h3, .md h4 { line-height: 1.25; margin: 1.1em 0 .45em; }
+  .md h1 { font-size: 1.35rem; } .md h2 { font-size: 1.15rem; } .md h3, .md h4 { font-size: 1rem; }
+  .md p, .md ul, .md ol, .md blockquote, .md table, .md pre { margin: .55em 0; }
+  .md ul, .md ol { padding-left: 1.3em; }
+  .md code { font: .85em var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 .25em; }
+  .md pre { font: 12px/1.45 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .55rem .7rem;
+            white-space: pre; overflow-x: auto; tab-size: 4; }   /* diagrams and code keep their lines */
+  .md blockquote { border-left: 3px solid var(--line); padding-left: .8em; color: var(--mute); }
+  .md table { border-collapse: collapse; font-size: .85rem; display: block; overflow-x: auto; }
+  .md th, .md td { border: 1px solid var(--line); padding: .25em .5em; text-align: left; vertical-align: top; }
+  .md hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
+  .md a { color: var(--blue); }
+  .keys { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0; }
+  .keys button { font: 13px var(--mono); min-width: var(--tap); min-height: var(--tap); padding: .45rem .6rem; }
+  .keys .gap { flex: 1 0 .8rem; }   /* Esc and Ctrl+C sit apart from the keys that answer Claude */
+  textarea { width: 100%; font: 16px/1.4 system-ui, sans-serif; border-radius: 10px; padding: .6rem .7rem; resize: none; min-height: var(--tap); max-height: 10rem; }
+  .compose { display: flex; gap: .5rem; align-items: flex-end; margin-top: .4rem; }
+  .compose textarea { flex: 1; }
+  label.sub { display: inline-flex; gap: .3rem; align-items: center; margin-top: .3rem; }
+  #toast { position: fixed; left: 50%; top: calc(var(--header-h, 3rem) + .5rem); transform: translateX(-50%); max-width: 90vw; z-index: 3;
+           background: var(--fg); color: var(--bg); padding: .5rem .8rem; border-radius: 8px; font-size: .85rem; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  #bellMenu { position: fixed; right: max(1rem, env(safe-area-inset-right)); top: calc(var(--header-h, 3rem) + .3rem); z-index: 3; display: flex; flex-direction: column;
+              gap: .35rem; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .6rem; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+  #toast.err { background: var(--red-bg); color: #fff; }
+  .empty { color: var(--mute); padding: 2rem 0; text-align: center; }
+  /* list controls */
+  #controls { position: sticky; top: var(--header-h, 3rem); z-index: 1; background: var(--bg); padding: .5rem 0 .35rem; margin: 0 -1rem; padding-inline: 1rem; border-bottom: 1px solid var(--line); }
+  body.detail #controls { display: none; }
+  .ctl-row { display: flex; gap: .5rem; align-items: center; }
+  #q { width: 100%; min-width: 0; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex: none; }
+  .seg button { border: 0; border-radius: 0; padding: .45rem .6rem; font-size: .8rem; background: var(--card); color: var(--mute); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--fg); color: var(--bg); font-weight: 600; }
+  .chips { display: flex; gap: .35rem; overflow-x: auto; padding: .45rem 0 .1rem; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; font-size: .78rem; padding: .25rem .6rem; border-radius: 99px; border: 1px solid var(--line); background: var(--card); color: var(--fg); white-space: nowrap; }
+  .chip .n { color: var(--mute); margin-left: .25rem; font-variant-numeric: tabular-nums; }
+  .chip.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .chip.on .n { color: inherit; }
+  .chip.attn { border-color: var(--amber); color: var(--amber); }
+  .chip.attn.on { background: var(--amber); color: var(--bg); }
+  .chip.sep { border: 0; background: none; color: var(--mute); padding-inline: .1rem; }
+  .ago { color: var(--mute); font-size: .75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  h2 .gsub { text-transform: none; letter-spacing: 0; font-weight: 500; }
+</style>
+</head>
+<body>
+<header>
+  <button id="back" hidden aria-label="Back">←</button>
+  <h1 id="title">nogt</h1>
+  <span class="meta" id="meta"></span>
+  <a id="machinesLink" class="iconbtn" href="/machines" aria-label="Machines" title="Machines: versions, updates, add a machine, downloads"></a>
+  <button id="bell" class="iconbtn" hidden aria-label="Notifications" title="Notifications"></button>
+</header>
+
+<main>
+  <section id="controls">
+    <input id="q" type="search" placeholder="Filter…" aria-label="Filter sessions" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="ctl-row toolbar">
+      <div class="seg icons" id="style" role="group" aria-label="List style"></div>
+      <div class="seg" id="groupby" role="group" aria-label="Group by"></div>
+    </div>
+    <div class="chips" id="chips"></div>
+  </section>
+  <section id="list"><div class="empty">Loading…</div></section>
+  <footer id="ver"></footer>
+
+  <section id="detail">
+    <div class="sub" id="dsub"></div>
+    <div class="ctl-row panebar"><div class="seg" id="paneSeg" role="tablist" aria-label="View">
+      <button data-pane="terminal" class="on" role="tab" id="tabTerminal" aria-controls="out" aria-selected="true"><span class="ic" data-icon="terminal"></span>Terminal</button>
+      <button data-pane="changes" role="tab" id="tabFiles" aria-controls="changes" aria-selected="false"><span class="ic" data-icon="files"></span>Files<span class="count" id="chgCount" title="changed files"></span></button>
+    </div></div>
+    <div id="stale" role="status" hidden></div>
+    <pre id="out" role="tabpanel" aria-labelledby="tabTerminal"></pre>
+    <div id="changes" role="tabpanel" aria-labelledby="tabFiles" hidden></div>
+    <button id="jump">↓ latest</button>
+    <div class="keys" id="keys"></div>
+    <div class="compose">
+      <textarea id="text" rows="1" placeholder="Message this session…" aria-label="Message to this session"></textarea>
+      <button class="primary" id="send">Send</button>
+    </div>
+    <div class="sub" id="hint"></div>
+  </section>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="/ui.js"></script>
+<script>
+// Icons: Lucide (https://lucide.dev), ISC License; see THIRD_PARTY_NOTICES.md. Inline SVG, no package.
+const SVG = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+const ICONS = {
+  cards: SVG('<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/><path d="M14 4h7"/><path d="M14 9h7"/><path d="M14 15h7"/><path d="M14 20h7"/>'),   // layout-list
+  rows: SVG('<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>'),   // list
+  tiles: SVG('<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>'),   // layout-grid
+  machines: SVG('<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>'),   // monitor
+  bell: SVG('<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>'),   // bell
+  terminal: SVG('<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>'),   // terminal
+  files: SVG('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>'),   // file-text
+  external: SVG('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>'),   // external-link
+  bellOff: SVG('<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742"/><path d="m2 2 20 20"/><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"/>'),   // bell-off
+};
+const LABEL = { needs_approval: 'needs approval', waiting: 'waiting', running: 'running', idle: 'idle', done: 'done', ended: 'ended' };
+let info = {}, sessions = [], current = null, stick = true;
+let machines = {}, keysFor = null;   // each machine's details from the hub, and whose keys are showing
+let pane = 'terminal', diffPath = null, filesQ = '', opening = 0;   // opening: see openFile
+const needYou = n => n + (n === 1 ? ' needs you' : ' need you');
+// The pid of the Claude this page opened. Terminal IDs get reused, so sends carry it and the
+// machine refuses them if a different Claude now runs there.
+let openPid = 0;
+
+// toast: a short note at the top; err makes it red. long keeps it up for longer reading.
+function toast(msg, err, long) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : '');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.className = '', err || long ? 6000 : 1800);
+}
+// The list refreshes every few seconds, so while something is wrong the same error would pop up
+// again and again. It shows once, again only if the error changes, and is forgotten once a
+// refresh works. (The live screen shows its problems in a lasting bar instead: see stale.)
+const warned = {};
+function warnOnce(key, msg) { if (warned[key] !== msg) { warned[key] = msg; toast(msg, true); } }
+
+const folder = s => (s.cwd || '').split(/[\\/]/).filter(Boolean).pop() || s.cwd || s.local_id;   // / or \ paths
+const needsYou = s => !s.offline && (s.status === 'needs_approval' || s.status === 'waiting');
+const pill = s => s.offline ? el('span', 'pill offline', 'offline') : el('span', 'pill ' + s.status, LABEL[s.status] || s.status);
+const alpha = (a, b) => folder(a).localeCompare(folder(b)) || a.id.localeCompare(b.id);
+// The folder that contains the session's folder, by name. None when the session is at the top
+// of a drive (/, C:\) or its path is just ~.
+const parent = s => {
+  const p = (s.cwd || '').split(/[\\/]/).filter(Boolean).slice(0, -1);
+  return p.length && !(p.length === 1 && /^[A-Za-z]:$/.test(p[0])) ? p[p.length - 1] : '';
+};
+
+// View state, remembered per device.
+const view = Object.assign({ style: 'cards', by: 'status', q: '', machines: [], parents: [], needs: false },
+                           JSON.parse(localStorage.getItem('nogt.view') || '{}'));
+const saveView = () => localStorage.setItem('nogt.view', JSON.stringify(view));
+{ const st = new URLSearchParams(location.search).get('style'); if (['cards', 'rows', 'tiles'].includes(st)) view.style = st; }   // ?style=rows (bookmarkable)
+
+function ago(t) {
+  if (!t) return '';
+  const m = Math.max(0, (Date.now() / 1000 - t) / 60);
+  return m < 1 ? 'now' : m < 60 ? Math.round(m) + 'm' : m < 1440 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd';
+}
+
+function recentBucket(s) {
+  const m = (Date.now() / 1000 - (s.last_active || 0)) / 60;
+  return m < 15 ? 'Last 15 minutes' : m < 60 ? 'Last hour' : m < 24 * 60 ? 'Today' : 'Earlier';
+}
+
+// Each grouping: how to bucket, bucket order, and order inside a bucket.
+const GROUPINGS = {
+  status:  { label: 'Status',  key: s => s.offline ? 'Offline' : needsYou(s) ? 'Needs you' : s.status === 'running' ? 'Running' : 'Idle',
+             order: ['Needs you', 'Running', 'Idle', 'Offline'], sort: alpha },
+  machine: { label: 'Machine', key: s => s.machine, sort: alpha },
+  parent:  { label: 'Parent',  key: s => parent(s) || 'No parent', sort: alpha },
+  recent:  { label: 'Recent',  key: recentBucket, order: ['Last 15 minutes', 'Last hour', 'Today', 'Earlier'],
+             sort: (a, b) => (b.last_active || 0) - (a.last_active || 0) || alpha(a, b) },
+};
+
+function matches(s) {
+  if (view.needs && !needsYou(s)) return false;
+  if (view.machines.length && !view.machines.includes(s.machine)) return false;
+  if (view.parents.length && !view.parents.includes(parent(s))) return false;
+  if (view.q) {
+    const hay = [folder(s), s.cwd, s.branch, s.machine, parent(s)].join(' ').toLowerCase();   // what the list shows
+    if (!view.q.toLowerCase().split(/\s+/).every(w => hay.includes(w))) return false;
+  }
+  return true;
+}
+
+// List styles, chosen from the icon toolbar and remembered per device.
+const STYLES = {
+  cards: { label: 'Cards', icon: ICONS.cards },
+  rows:  { label: 'Rows',  icon: ICONS.rows },
+  tiles: { label: 'Tiles', icon: ICONS.tiles },
+};
+
+function renderControls() {
+  const st = $('#style'); st.replaceChildren();
+  if (!STYLES[view.style]) view.style = 'cards';
+  for (const [k, s] of Object.entries(STYLES)) {
+    const b = el('button', view.style === k ? 'on' : '');
+    b.innerHTML = s.icon; b.title = s.label;
+    b.setAttribute('aria-label', s.label); b.setAttribute('aria-pressed', view.style === k);
+    b.onclick = () => { view.style = k; saveView(); renderControls(); renderList(); };
+    st.append(b);
+  }
+  document.body.classList.toggle('tiles', view.style === 'tiles');
+  const seg = $('#groupby'); seg.replaceChildren();
+  for (const [k, g] of Object.entries(GROUPINGS)) {
+    const b = el('button', view.by === k ? 'on' : '', g.label);
+    b.setAttribute('aria-pressed', view.by === k);
+    b.onclick = () => { view.by = k; saveView(); renderControls(); renderList(); };
+    seg.append(b);
+  }
+  const chips = $('#chips'); chips.replaceChildren();
+  const count = f => sessions.filter(f).length;
+  const chip = (label, n, on, cls, onclick) => {
+    const c = el('button', 'chip' + (on ? ' on' : '') + (cls ? ' ' + cls : ''));
+    if (on !== null) c.setAttribute('aria-pressed', !!on);   // a filter toggle; null for an action
+    c.append(label); if (n != null) c.append(el('span', 'n', String(n)));
+    c.onclick = onclick; chips.append(c);
+  };
+  const toggle = (list, v) => { const i = list.indexOf(v); i < 0 ? list.push(v) : list.splice(i, 1); saveView(); renderControls(); renderList(); };
+  const nNeeds = count(needsYou);
+  if (nNeeds || view.needs) chip('needs you', nNeeds, view.needs, 'attn', () => { view.needs = !view.needs; saveView(); renderControls(); renderList(); });
+  const names = [...new Set(sessions.map(s => s.machine))].sort();
+  if (names.length > 1) {
+    if (chips.children.length) chips.append(el('span', 'chip sep', '·'));
+    names.forEach(m => chip(m, count(s => s.machine === m), view.machines.includes(m), '', () => toggle(view.machines, m)));
+  }
+  if (chips.children.length) chips.append(el('span', 'chip sep', '·'));
+  [...new Set(sessions.map(parent).filter(Boolean))].sort().forEach(a =>
+    chip(a, count(s => parent(s) === a), view.parents.includes(a), '', () => toggle(view.parents, a)));
+  if (view.machines.length || view.parents.length || view.needs || view.q) {
+    chip('clear', null, null, '', () => { Object.assign(view, { q: '', machines: [], parents: [], needs: false }); $('#q').value = ''; saveView(); renderControls(); renderList(); });
+  }
+}
+
+// Each session in the list is a link to it, with the pid of the Claude it shows.
+function sessionLink(cls, s) {
+  const a = el('a', cls + (needsYou(s) ? ' attn' : '') + (s.offline ? ' off' : ''));
+  a.href = '#/' + s.id + (s.pid ? '@' + s.pid : '');
+  // Named by what matters (not by the whole screen preview inside it).
+  a.setAttribute('aria-label', [folder(s), s.offline ? 'offline' : LABEL[s.status] || s.status, s.machine].join(', '));
+  return a;
+}
+const lastLines = (s, n) => (s.preview || []).slice(-n).join('\n');
+
+function card(s) {
+  const c = sessionLink('card', s);
+  const top = el('div', 'row');
+  top.append(el('span', 'name', folder(s)), el('span', 'ago', ago(s.last_active)), pill(s));
+  const sub = [view.by !== 'machine' && s.machine, view.by !== 'parent' && parent(s), s.branch].filter(Boolean);
+  c.append(top, el('div', 'sub', sub.join(' · ')));
+  if ((s.preview || []).length) c.append(el('div', 'preview', lastLines(s, 2)));
+  return c;
+}
+
+function dotClass(s) { return 'dot ' + (s.offline ? '' : needsYou(s) ? 'attn' : s.status === 'running' ? 'running' : ''); }
+
+function rowItem(s) {
+  const r = sessionLink('rowitem', s);
+  const sub = [view.by !== 'machine' && s.machine, s.branch].filter(Boolean).join(' · ');
+  r.append(el('span', dotClass(s)), el('span', 'name', folder(s)), el('span', 'sub', sub), el('span', 'ago', ago(s.last_active)));
+  return r;
+}
+
+function tile(s) {
+  const t = sessionLink('tile', s);
+  const top = el('div', 'row');
+  top.append(el('span', dotClass(s)), el('span', 'name', folder(s)), el('span', 'ago', ago(s.last_active)), pill(s));
+  const sub = [view.by !== 'machine' && s.machine, view.by !== 'parent' && parent(s), s.branch].filter(Boolean);
+  t.append(top, el('div', 'sub', sub.join(' · ')), el('pre', null, lastLines(s, 10)));
+  return t;
+}
+
+// morph makes old look like next by changing its text and attributes in place, so the element
+// itself (and any focus or tap on it) stays. When their structure differs it does nothing and
+// says so, and the caller replaces old instead.
+function morph(old, next) {
+  if (!sameShape(old, next)) return false;   // checked all the way down first: never half-updated
+  update(old, next);
+  return true;
+}
+const sameShape = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName && a.childNodes.length === b.childNodes.length &&
+  [...a.childNodes].every((c, i) => sameShape(c, b.childNodes[i]));
+function update(old, next) {
+  if (old.nodeType === Node.TEXT_NODE) { if (old.nodeValue !== next.nodeValue) old.nodeValue = next.nodeValue; return; }
+  for (const { name, value } of next.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+  for (const { name } of [...old.attributes]) if (!next.hasAttribute(name)) old.removeAttribute(name);
+  for (let i = 0; i < old.childNodes.length; i++) update(old.childNodes[i], next.childNodes[i]);
+}
+
+// The counts in the header and the page title, kept current in both views.
+function listCounts() {
+  const shown = sessions.filter(matches).length, n = sessions.filter(needsYou).length;
+  $('#meta').textContent = (shown !== sessions.length ? shown + '/' : '') + sessions.length + (sessions.length === 1 ? ' session' : ' sessions') + (n ? ' · ' + needYou(n) : '');
+  document.title = (n ? '(' + n + ') ' : '') + 'nogt';
+}
+
+// The list is rebuilt only when its shape changes (style, grouping, which sessions in which
+// order). Otherwise each session's element is made afresh and swapped in only if it differs, so
+// what hasn't changed (and whatever has focus or is being tapped) stays put across refreshes.
+let listShape = '', listEls = new Map();
+function renderList() {
+  listCounts();
+  const root = $('#list');
+  const make = { rows: rowItem, tiles: tile }[view.style] || card;
+  const shown = sessions.filter(matches);
+  const g = GROUPINGS[view.by] || GROUPINGS.status;
+  const buckets = new Map();
+  for (const s of shown) { const k = g.key(s); if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push(s); }
+  const keys = [...buckets.keys()].sort((a, b) => g.order ? g.order.indexOf(a) - g.order.indexOf(b) : a.localeCompare(b));
+  const groups = keys.map(k => ({ k, these: buckets.get(k).sort(g.sort) }));
+  const heading = ({ k, these }) => { const n = these.filter(needsYou).length; return k + ' · ' + these.length + (n && view.by !== 'status' ? '  — ' + needYou(n) : ''); };
+  const shape = JSON.stringify([view.style, sessions.length > 0, shown.length > 0, groups.map(gr => [heading(gr), gr.these.map(s => s.id)])]);
+  if (shape === listShape) {   // same shape: change only what changed, in place
+    for (const { these } of groups) for (const s of these) {
+      const old = listEls.get(s.id), next = make(s);
+      if (old && old.outerHTML !== next.outerHTML && !morph(old, next)) { old.replaceWith(next); listEls.set(s.id, next); }
+    }
+    return;
+  }
+  listShape = shape; listEls = new Map();
+  root.replaceChildren();
+  if (!sessions.length) { root.append(el('div', 'empty', 'No Claude sessions found.')); return; }
+  if (!shown.length) root.append(el('div', 'empty', 'Nothing matches.'));
+  for (const gr of groups) {
+    const h = el('h2', null, gr.k + ' · ' + gr.these.length);
+    const n = gr.these.filter(needsYou).length;
+    if (n && view.by !== 'status') h.append(el('span', 'gsub', '  — ' + needYou(n)));
+    root.append(h);
+    const box = view.style === 'rows' ? el('div', 'rows') : view.style === 'tiles' ? el('div', 'grid') : root;
+    for (const s of gr.these) { const e = make(s); listEls.set(s.id, e); box.append(e); }
+    if (box !== root) root.append(box);
+  }
+}
+
+async function loadList() {
+  try {
+    let ms;
+    [sessions, ms] = await Promise.all([api('/api/sessions'), api('/api/machines')]);
+    machines = Object.fromEntries(ms.map(m => [m.machine, m]));
+    if (!current) { renderControls(); renderList(); }
+    else {
+      if (!openPid) openPid = (sessions.find(x => x.id === current) || {}).pid || 0;   // opened before the list loaded
+      sessionHeader(); listCounts(); updateHint(); renderKeys(current.split(':')[0]);
+      const m = machines[current.split(':')[0]];
+      if (m && !m.online) stale(m.machine + ' is offline' + (m.error ? ' (' + m.error + ')' : ''));
+    }
+    delete warned.list;
+  }
+  catch (e) { warnOnce('list', e.message); }
+}
+
+// Scrollback: scrolling to the top loads ~4x more history (up to 5000 lines) and keeps your
+// place; while you're scrolled up, live updates pause so the view doesn't jump.
+const LIVE_LINES = 160, MAX_LINES = 5000;
+let want = LIVE_LINES, paused = false, loadingMore = false, exhausted = false;
+// Each pause (you scrolled up, or history is loading) bumps liveGen, so a resume still waiting on
+// the network can tell it's been overtaken and leaves the view alone.
+let liveGen = 0;
+function pause() { if (!paused) liveGen++; paused = true; }
+
+// Safari can paint a scrolling box blank if its content or scroll position is changed while a
+// trackpad or touch fling is still coasting. So changes to the screen wait until scrolling has
+// been still for a moment, then run in order. A scroll event that nogt caused itself (by setting
+// the position) is recognized by landing exactly where nogt put it, and doesn't count as yours.
+let lastScroll = 0, paints = [], painting = false, ownTop = null;
+function setTop(o, v) { o.scrollTop = v; ownTop = o.scrollTop; }
+function paint(fn) {
+  return new Promise(done => {
+    paints.push(() => { fn($('#out')); done(); });
+    if (painting) return;
+    painting = true;
+    const go = () => {
+      const wait = 180 - (Date.now() - lastScroll);
+      if (wait > 0) return setTimeout(go, wait);
+      while (paints.length) paints.shift()();
+      painting = false;
+    };
+    go();
+  });
+}
+// The height of the text itself; the box can be taller than a short screen.
+function textHeight(o) {
+  const r = document.createRange(); r.selectNodeContents(o);
+  return r.getBoundingClientRect().height;
+}
+
+// While the screen can't be refreshed, a bar above it says so and how old the screen is, until a
+// refresh works. A machine the hub already knows is offline shows it straight away.
+let lastGood = 0;
+function stale(msg) {
+  if (!msg) lastGood = Date.now();
+  const b = $('#stale'); b.hidden = !msg;
+  if (msg) b.textContent = 'Not updating: ' + msg + (lastGood ? ' · screen from ' + new Date(lastGood).toLocaleTimeString() : ' · showing its last preview');
+}
+
+async function loadTail() {
+  if (!current || paused) return;
+  const id = current, gen = routeGen;   // an answer from before you moved (even away and back) is dropped
+  try {
+    const { text } = await api('/api/tail?id=' + encodeURIComponent(id) + '&n=' + LIVE_LINES);
+    // An empty answer is a failed read, not an empty terminal: keep what's showing, and the bar too.
+    if (!text || gen !== routeGen) return;
+    stale('');
+    await paint(out => {
+      if (!paused && gen === routeGen && out.textContent !== text) { out.textContent = text; if (stick) setTop(out, out.scrollHeight); }
+    });
+  } catch (e) { if (gen === routeGen) stale(e.message); }
+}
+
+async function loadMore() {
+  if (!current || loadingMore || exhausted || want >= MAX_LINES) return;
+  loadingMore = true; pause(); updateJump();
+  want = Math.min(want * 4, MAX_LINES);
+  const id = current, gen = routeGen;
+  try {
+    const { text } = await api('/api/tail?id=' + encodeURIComponent(id) + '&n=' + want);
+    if (gen !== routeGen) return;
+    if (!text) { want = Math.max(LIVE_LINES, want / 4); return; }   // a failed read: keep the view, try again on the next scroll
+    if (text.split('\n').length < want) exhausted = true;          // reached the start of the scrollback
+    await paint(out => {
+      if (gen === routeGen && (text.length > out.textContent.length || !out.textContent.endsWith(text))) {
+        const before = textHeight(out), top = out.scrollTop, filled = out.scrollHeight > out.clientHeight;   // measured now, after any coasting
+        out.textContent = text;
+        const oldFirst = textHeight(out) - before;                    // where the previous first line now sits
+        // Keep your place: the same line stays at the top. If the previous text didn't even fill
+        // the box, that would leave you at the very bottom, looking as if nothing loaded; show
+        // the earlier lines instead, with the previous first line a third of the way down.
+        setTop(out, filled ? top + oldFirst : Math.max(0, Math.min(oldFirst - out.clientHeight / 3, out.scrollHeight - out.clientHeight - 80)));
+        stick = false;
+      }
+    });
+    if (exhausted) toast('Start of scrollback');
+  } catch (e) { if (gen === routeGen) toast(e.message, true); }
+  finally { loadingMore = false; }
+}
+
+function updateJump() {
+  const j = $('#jump');
+  j.style.display = stick && !paused ? 'none' : 'block';
+  j.textContent = paused ? '↓ latest (live paused)' : '↓ latest';
+}
+
+function resumeLive() {
+  want = LIVE_LINES; paused = false; exhausted = false; stick = true;
+  const gen = ++liveGen;
+  updateJump(); loadTail().then(() => paint(o => { if (!paused && gen === liveGen) setTop(o, o.scrollHeight); }));
+}
+
+// Key buttons come from the session's own machine: drivers differ (Windows has ↑/↓; macOS
+// Terminal follows every key with Return, so its → is honestly labeled "→⏎"). Esc and Ctrl+C,
+// which interrupt, sit apart at the end, away from the keys that answer Claude.
+const INTERRUPT = ['Esc', 'Ctrl+C'];
+function renderKeys(machine) {
+  if (keysFor === machine) return;
+  keysFor = machine;
+  const m = machines[machine] || {};
+  const list = m.keys || [];
+  const addsReturn = !!m.keys_add_return;
+  const LABELS = { Right: '→', Left: '←', Up: '↑', Down: '↓', Return: 'Return' };
+  const box = $('#keys'); box.replaceChildren();
+  const ordered = [...list.filter(k => !INTERRUPT.includes(k)), ...list.filter(k => INTERRUPT.includes(k))];
+  for (const k of ordered) {
+    if (INTERRUPT.includes(k) && !box.querySelector('.gap')) box.append(el('span', 'gap'));
+    const label = (LABELS[k] || k) + (addsReturn && ['Right', 'Left', 'Tab'].includes(k) ? '⏎' : '');
+    const b = el('button', null, label);
+    b.title = addsReturn && k !== 'Return' ? k + ' (followed by Return)' : k;
+    b.setAttribute('aria-label', 'Send ' + b.title);
+    b.onclick = () => sendKeys(k);
+    box.append(b);
+  }
+  if (!list.length) { box.append(el('span', 'sub', machine + ' hasn’t reported its keys yet')); keysFor = null; }
+}
+
+// What you've typed but not sent, per session: a draft stays with the session it was written for.
+const drafts = {};
+let routeGen = 0;          // bumped on every route: answers to an earlier one are dropped
+const sendingFor = new Set();   // the sessions (id@pid) a send is under way for
+
+// composerBusy shows a send under way, and only in the session it's for.
+function composerBusy(busy) {
+  const btn = $('#send'), box = $('#text');
+  btn.disabled = busy; btn.classList.toggle('busy', busy); btn.textContent = busy ? 'Sending…' : 'Send';
+  box.readOnly = busy; box.classList.toggle('sending', busy);
+}
+
+// The open session's title and its line under the header, kept current with each list refresh.
+function sessionHeader() {
+  const s = sessions.find(x => x.id === current);
+  $('#title').textContent = s ? folder(s) : current;
+  $('#dsub').textContent = s ? [s.machine, s.cwd, s.branch, s.local_id, s.offline ? 'offline' : LABEL[s.status] || s.status].filter(Boolean).join(' · ') : current;
+}
+
+// every: run fn now and again ms after each run ends, never two at once (a screen read through
+// the hub can take seconds). Returns a stop function.
+function every(ms, fn) {
+  let stopped = false, t = null;
+  const tick = async () => {
+    if (stopped) return;
+    try { if (!document.hidden) await fn(); } catch (e) { console.error(e); }   // a failure never stops the loop
+    if (!stopped) t = setTimeout(tick, ms);
+  };
+  t = setTimeout(tick, 0);
+  return () => { stopped = true; clearTimeout(t); };
+}
+let stopTail = () => {}, stopChanges = () => {};
+
+function route() {
+  // #/<id>, or #/<id>@<pid> from a notification or a list click: the pid of the Claude meant.
+  const m = location.hash.match(/^#\/([\w.-]+:[\w%.-]+)(?:@(\d+))?$/);
+  if (current) drafts[current + '@' + openPid] = $('#text').value;   // per Claude: a reused terminal starts empty
+  routeGen++;
+  current = m ? m[1] : null;
+  openPid = m && m[2] ? Number(m[2]) : (sessions.find(x => x.id === current) || {}).pid || 0;
+  $('#text').value = (current && drafts[current + '@' + openPid]) || ''; grow();
+  composerBusy(sendingFor.has(current + '@' + openPid));
+  stopTail(); stopChanges();
+  document.body.classList.toggle('detail', !!current);
+  $('#back').hidden = !current;
+  if (current) {
+    const s = sessions.find(x => x.id === current);
+    sessionHeader();
+    renderKeys(s ? s.machine : current.split(':')[0]);
+    setPane('terminal'); $('#chgCount').textContent = ''; loadChanges(true);
+    want = LIVE_LINES; paused = false; exhausted = false; updateJump();
+    lastGood = 0; $('#stale').hidden = true;
+    $('#out').textContent = s ? (s.preview || []).join('\n') : ''; stick = true;   // instant; full tail follows
+    $('#out').scrollTop = $('#out').scrollHeight;
+    updateHint();
+    stopTail = every(1500, loadTail);
+    requestAnimationFrame(fitScreen);
+  } else {
+    $('#title').textContent = info.machine || 'nogt';
+    listShape = ''; renderList();
+  }
+}
+
+async function sendKeys(k) {
+  if (k === 'Ctrl+C' && !confirm('Send Ctrl+C to ' + current + '?')) return;
+  try { await api('/api/keys', { id: current, pid: openPid, keys: [k] }); toast('Sent ' + k); setTimeout(resumeLive, 300); }
+  catch (e) { toast(e.message, true); }
+}
+
+async function sendText() {
+  const text = $('#text').value, id = current, pid = openPid;   // this session's, even if you move on while it sends
+  if (!text.trim()) return;
+  const box = $('#text'), key = id + '@' + pid;
+  if (sendingFor.has(key)) return;
+  // A send can take a few seconds (another machine picks it up over its connection to the hub, then types it),
+  // so show that it's under way, in this session only; others can send meanwhile.
+  sendingFor.add(key); composerBusy(true);
+  try {
+    await api('/api/send', { id, pid, text, submit: true });
+    delete drafts[key];
+    if (current + '@' + openPid === key) { box.value = ''; grow(); box.blur(); setTimeout(resumeLive, 300); }   // blur: keyboard down, header back
+    toast('Sent');
+  } catch (e) { toast(e.message, true); }
+  finally {
+    sendingFor.delete(key);
+    if (current + '@' + openPid === key) composerBusy(false);
+  }
+}
+
+// Claude Code queues messages typed while it's working and delivers them together
+// at the next pause, so say that up front instead of letting them look lost.
+function updateHint() {
+  const s = sessions.find(x => x.id === current);
+  const busy = s && s.status === 'running';
+  const hint = $('#hint');
+  if (s && openPid && s.pid && s.pid !== openPid) {
+    // A new Claude took over this terminal since the page opened it: say so before anything is typed.
+    hint.replaceChildren('This terminal now runs a different Claude session. ');
+    const b = el('button', 'linkish', 'Switch to it');
+    b.onclick = () => {
+      openPid = s.pid; updateHint(); toast('Switched to the new session');
+      history.replaceState(null, '', '#/' + current + '@' + s.pid);   // a reload or a shared link now means this one (no route() run)
+    };
+    hint.append(b);
+    $('#text').placeholder = 'Message this session…';
+    return;
+  }
+  if (s && s.status === 'needs_approval') {   // the machine refuses text now: it could answer the prompt
+    hint.textContent = 'Claude is asking for permission: answer with the keys above. A message isn’t sent while the question is showing.';
+    $('#text').placeholder = 'Answer the question first…';
+    return;
+  }
+  hint.textContent = busy ? 'Claude is working: messages are queued and delivered together when it pauses.' : '';
+  $('#text').placeholder = busy ? 'Queue a message…' : 'Message this session…';
+}
+
+function grow() { const t = $('#text'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }
+
+$('#back').onclick = () => { location.hash = ''; };
+$('#send').onclick = sendText;
+$('#text').addEventListener('input', grow);
+$('#text').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendText(); });
+$('#out').addEventListener('scroll', () => {
+  const o = $('#out');
+  if (ownTop !== null && Math.abs(o.scrollTop - ownTop) < 1) { ownTop = null; return; }   // nogt moved it, not you
+  ownTop = null;
+  lastScroll = Date.now();
+  stick = o.scrollHeight - o.scrollTop - o.clientHeight < 40;
+  if (!stick) pause();                    // reading back: hold the view still
+  else if (paused && !loadingMore) {      // back at the bottom: live again
+    resumeLive();
+    return;
+  }
+  if (o.scrollTop < 60) loadMore();       // near the top: fetch earlier output
+  updateJump();
+});
+// At the top or bottom a fling keeps going (the rubber-band bounce) without firing scroll events.
+['wheel', 'touchmove'].forEach(t => $('#out').addEventListener(t, () => { lastScroll = Date.now(); }, { passive: true }));
+// A short screen doesn't fill the box, so there's no scrolling to trigger loadMore: scrolling up
+// (or pulling down) at the top fetches earlier output too.
+let touchY = 0;
+$('#out').addEventListener('wheel', e => { if (e.deltaY < 0 && $('#out').scrollTop <= 0) loadMore(); }, { passive: true });
+$('#out').addEventListener('touchstart', e => { touchY = e.touches[0].clientY; }, { passive: true });
+$('#out').addEventListener('touchmove', e => { if (e.touches[0].clientY - touchY > 30 && $('#out').scrollTop <= 0) loadMore(); }, { passive: true });
+$('#jump').onclick = resumeLive;
+window.addEventListener('hashchange', route);
+
+// ---- Files: the session's git repo, read-only ---------------------------------------------
+// What changed (with diffs), every file git tracks or would add, and one file at a time:
+// Markdown formatted, anything else as numbered lines. The server only serves paths git lists.
+let repo = { id: null, files: [], more: 0, changes: [], branch: '', message: '' };
+const ST = { modified: 'M', added: 'A', deleted: 'D', renamed: 'R', copied: 'C', new: 'N' };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const q = (k, v) => k + '=' + encodeURIComponent(v);
+
+function setPane(p) {
+  pane = p; diffPath = null; opening++;   // a file still loading is dropped
+  document.querySelectorAll('#paneSeg button').forEach(b => {
+    b.classList.toggle('on', b.dataset.pane === p); b.setAttribute('aria-selected', b.dataset.pane === p);
+    b.tabIndex = b.dataset.pane === p ? 0 : -1;   // one tab stop for the tab list; arrows move within it
+  });
+  $('#out').hidden = p !== 'terminal';
+  $('#changes').hidden = p !== 'changes';
+  if (p !== 'terminal') $('#jump').style.display = 'none'; else updateJump();
+  fitScreen();
+  stopChanges();
+  if (p === 'changes') stopChanges = every(5000, () => diffPath ? null : loadChanges());
+}
+
+// countOnly: just the "Files · 3" badge (when a session opens).
+async function loadChanges(countOnly) {
+  if (!current) return;
+  const id = current;
+  let cs, fl = null;
+  try {
+    const needList = !countOnly && (repo.id !== id || !repo.listAt || Date.now() - repo.listAt > 20000);
+    [cs, fl] = await Promise.all([api('/api/changes?' + q('id', id)), needList ? api('/api/files?' + q('id', id)) : null]);
+  } catch (e) { if (!countOnly && id === current && !diffPath) renderFilesError(e.message); return; }   // a failed refresh never replaces an open file
+  if (id !== current) return;
+  if (repo.id !== id) { repo = { id, files: [], more: 0, changes: [], branch: '', message: '' }; filesQ = ''; }
+  repo.changes = cs.repo ? cs.files : []; repo.changesMore = cs.more || 0;
+  repo.branch = cs.branch || ''; repo.message = cs.repo ? '' : cs.message;
+  if (fl) { repo.files = fl.files || []; repo.more = fl.more || 0; repo.listAt = Date.now(); repo.about = fl; }
+  $('#chgCount').textContent = repo.changes.length ? repo.changes.length : '';
+  if (countOnly || pane !== 'changes' || diffPath) return;
+  renderFiles();
+}
+
+function renderFilesError(msg) {
+  const box = $('#changes'); box.replaceChildren(); box.append(el('div', 'empty', msg));
+}
+
+function pathLabel(p, from) {
+  const cut = p.lastIndexOf('/') + 1;
+  return (from ? '<span class="dir">' + esc(from) + ' → </span>' : '') + '<span class="dir">' + esc(p.slice(0, cut)) + '</span>' + esc(p.slice(cut));
+}
+
+function renderFiles() {
+  const box = $('#changes');
+  let head = box.querySelector('.head.files'), list = box.querySelector('.flist');
+  if (!head) {   // built once, so typing in the search box isn't interrupted by refreshes
+    box.replaceChildren();
+    head = el('div', 'head files');
+    const find = el('input', 'find'); find.type = 'search'; find.placeholder = 'Find a file…'; find.setAttribute('aria-label', 'Find a file'); find.value = filesQ;
+    find.oninput = () => { filesQ = find.value.trim(); renderFiles(); };
+    head.append(find, el('span', 'branch'));
+    list = el('div', 'flist');
+    box.append(head, list);
+  }
+  head.querySelector('.branch').textContent = repo.branch;
+  list.replaceChildren();
+  if (repo.message) { list.append(el('div', 'empty', repo.message)); return; }
+  const needle = filesQ.toLowerCase();
+  if (!needle) aboutRepo(list);
+  const changed = repo.changes.filter(f => !needle || f.path.toLowerCase().includes(needle));
+  if (changed.length) {
+    list.append(el('div', 'sect', 'Changed · ' + (changed.length + (needle ? 0 : repo.changesMore))));
+    for (const f of changed) {
+      const b = el('button', 'chg');
+      const num = el('span', 'num');
+      // Built as elements: this JSON can come from another machine, so none of it is ever HTML.
+      const added = Number(f.added) | 0, deleted = Number(f.deleted) | 0;
+      if (f.binary) num.append(el('span', 'b', 'binary'));
+      else {
+        if (added) num.append(el('span', 'a', '+' + added));
+        if (added && deleted) num.append(' ');
+        if (deleted) num.append(el('span', 'd', '−' + deleted));
+      }
+      const path = el('span', 'path'); path.innerHTML = pathLabel(f.path, f.from);
+      b.append(el('span', 'st ' + f.status, ST[f.status] || '?'), path, num);
+      b.title = f.status + ': ' + f.path;
+      b.onclick = () => openFile(f.path, f.status === 'deleted' || f.binary ? 'diff' : 'file');
+      list.append(b);
+    }
+  }
+  // Top-level files first (README and friends), then the rest; up to 200 shown.
+  const all = repo.files.filter(p => !needle || p.toLowerCase().includes(needle))
+    .sort((a, b) => (a.includes('/') - b.includes('/')) || (a < b ? -1 : a > b ? 1 : 0));
+  list.append(el('div', 'sect', (needle ? 'Matching files · ' : 'All files · ') + (all.length + (needle ? 0 : repo.more))));
+  for (const p of all.slice(0, 200)) {
+    const b = el('button', 'chg');
+    const path = el('span', 'path'); path.innerHTML = pathLabel(p);
+    b.append(el('span', 'st', ''), path);
+    b.onclick = () => openFile(p, 'file');
+    list.append(b);
+  }
+  if (all.length > 200) list.append(el('div', 'more', (all.length - 200) + ' more: type to narrow it down'));
+  if (!all.length && !changed.length) list.append(el('div', 'empty', 'Nothing matches.'));
+}
+
+// The repo's name, its web link and the README's opening line, when the machine found them.
+function aboutRepo(list) {
+  const a = repo.about || {}, link = /^https:\/\//.test(a.remote || '') ? a.remote : '';
+  if (!link && !a.about) return;
+  const box = el('div', 'about');
+  box.append(el('span', 'name', a.name || ''));
+  if (link) {
+    const l = el('a', null, link.replace(/^https:\/\//, ''));
+    l.href = link; l.target = '_blank'; l.rel = 'noopener noreferrer';
+    l.insertAdjacentHTML('beforeend', ICONS.external);
+    box.append(l);
+  }
+  if (a.about) box.append(el('p', null, a.about));
+  list.append(box);
+}
+
+// One file: "file" (its contents) or "diff" (what changed since the last commit). Each opening
+// has a number (opening), so a slow answer to an earlier one (File, then Changes, quickly) is dropped.
+async function openFile(path, mode) {
+  diffPath = path;
+  const mine = ++opening, id = current, still = () => mine === opening && id === current;
+  const box = $('#changes'); box.replaceChildren(); box.scrollTop = 0;
+  const change = repo.changes.find(f => f.path === path);
+  const head = el('div', 'head');
+  const back = el('button', null, '← Files');
+  back.onclick = () => { opening++; diffPath = null; renderFiles(); loadChanges(); };   // a file still loading is dropped
+  head.append(back, el('span', 'grow', path));
+  if (change && change.status !== 'deleted' && !change.binary) {
+    const seg = el('div', 'seg');
+    for (const [m, label] of [['file', 'File'], ['diff', 'Changes']]) {
+      const b = el('button', m === mode ? 'on' : null, label);
+      b.onclick = () => openFile(path, m);
+      seg.append(b);
+    }
+    head.append(seg);
+  }
+  box.append(head);
+  try {
+    if (mode === 'diff') {
+      const d = await api('/api/diff?' + q('id', id) + '&' + q('path', path));
+      if (!still()) return;
+      const pre = el('pre', 'diff');
+      // The file header lines (diff --git, index, ---, +++) repeat the title, so they're dropped.
+      pre.innerHTML = d.diff.replace(/\n$/, '').split('\n').filter(l => !/^(diff --git |index |--- |\+\+\+ )/.test(l)).map(l => {
+        const c = l.startsWith('@@') ? 'hunk' : /^(new file|deleted file|similarity|rename |old mode|new mode|\(binary)/.test(l) ? 'meta'
+                : l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : '';
+        return '<span class="' + c + '">' + (esc(l) || ' ') + '</span>';
+      }).join('');
+      box.append(pre);
+      return;
+    }
+    const f = await api('/api/file?' + q('id', id) + '&' + q('path', path));
+    if (!still()) return;
+    if (f.missing) return box.append(el('div', 'empty', 'Deleted in the working copy.'));
+    if (f.link) return box.append(el('div', 'empty', 'A symbolic link to ' + f.link + ' (not followed).'));
+    if (f.binary) return box.append(el('div', 'empty', 'A binary file (' + Math.round(f.size / 1024) + ' KB).'));
+    if (/\.(md|markdown)$/i.test(path)) {
+      const div = el('div', 'md'); div.innerHTML = markdown(f.text, path); box.append(div);
+      div.querySelectorAll('a[data-file]').forEach(a => a.onclick = e => { e.preventDefault(); openFile(a.dataset.file, 'file'); });
+    } else {
+      const pre = el('pre', 'src');
+      pre.innerHTML = f.text.replace(/\n$/, '').split('\n').map(l => '<span>' + esc(l) + '</span>').join('');
+      box.append(pre);
+    }
+    if (f.truncated) box.append(el('div', 'more', 'Showing the first ' + Math.round(f.text.length / 1024) + ' KB of ' + Math.round(f.size / 1024) + ' KB.'));
+  } catch (e) { if (still()) box.append(el('div', 'empty', e.message)); }
+}
+
+// A small Markdown reader: ATX headings (# …), paragraphs, lists, quotes, ``` code blocks, tables,
+// rules, **bold**, *emphasis* and links. Not supported, and shown as text: indented code blocks,
+// underlined (setext) headings, ~~~ fences and raw HTML. Everything is escaped first; links to
+// other files in the repo open here.
+function markdown(src, from) {
+  const dir = from.includes('/') ? from.slice(0, from.lastIndexOf('/') + 1) : '';
+  const resolve = href => {   // a link relative to this file, or (starting with /) to the repo's top
+    const rel = href.split('#')[0], start = rel.startsWith('/') ? '' : dir;
+    const parts = (start + rel).split('/'), outp = [];
+    for (const x of parts) { if (x === '..') outp.pop(); else if (x && x !== '.') outp.push(x); }
+    return outp.join('/');
+  };
+  const link = (text, href) => {
+    const h = href.replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[e]));
+    if (/^https?:\/\//i.test(h)) return '<a href="' + esc(h) + '" target="_blank" rel="noopener noreferrer">' + text + '</a>';
+    const p = resolve(h);
+    return repo.files.includes(p) ? '<a href="#" data-file="' + esc(p) + '">' + text + '</a>' : text;
+  };
+  // Code spans and links are set aside as numbered placeholders (in a private-use character the
+  // text itself can't contain, since it's removed first) while emphasis is applied, so emphasis
+  // never reaches inside a code span or a link's address.
+  const inline = t => {
+    const held = [], hold = html => { held.push(html); return '\uE000' + (held.length - 1) + '\uE001'; };
+    t = esc(t.replace(/[\uE000\uE001]/g, ''))
+      .replace(/`([^`]+)`/g, (m, c) => hold('<code>' + c + '</code>'))
+      .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, '$1')
+      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, x, h) => hold(link(x, h)))
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[\s(])[*_]([^*_\s][^*_]*)[*_](?=[\s).,;:!?]|$)/g, '$1<em>$2</em>');
+    for (let i = held.length - 1; i >= 0; i--) t = t.replace('\uE000' + i + '\uE001', () => held[i]);   // links may hold code spans
+    return t;
+  };
+  const lines = src.replace(/\r\n?/g, '\n').split('\n'), out = [];
+  let para = [];
+  const flush = () => { if (para.length) out.push('<p>' + inline(para.join(' ')) + '</p>'); para = []; };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    let m;
+    if (/^\s*```/.test(l)) {
+      flush(); const code = [];
+      while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+      out.push('<pre>' + esc(code.join('\n')) + '</pre>');
+    } else if ((m = l.match(/^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/))) {   // a closing run of # needs a space before it: "C#" stays
+      flush(); const n = Math.min(m[1].length, 4); out.push('<h' + n + '>' + inline(m[2]) + '</h' + n + '>');
+    } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) {
+      flush(); out.push('<hr>');
+    } else if (/^\s*\|/.test(l) && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[i + 1])) {
+      flush();
+      const row = (r, tag) => '<tr>' + r.trim().replace(/^\||\|$/g, '').split('|').map(c => '<' + tag + '>' + inline(c.trim()) + '</' + tag + '>').join('') + '</tr>';
+      let html = '<table>' + row(l, 'th'); i++;
+      while (i + 1 < lines.length && /^\s*\|/.test(lines[i + 1])) html += row(lines[++i], 'td');
+      out.push(html + '</table>');
+    } else if (/^\s*>/.test(l)) {
+      flush(); const qs = [];
+      for (; i < lines.length && /^\s*>/.test(lines[i]); i++) qs.push(lines[i].replace(/^\s*>\s?/, ''));
+      i--; out.push('<blockquote>' + inline(qs.join(' ')) + '</blockquote>');
+    } else if ((m = l.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/))) {
+      flush(); const ordered = /\d/.test(m[2]), items = [];
+      for (; i < lines.length; i++) {
+        const li = lines[i].match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+        if (li) items.push([li[1].length, li[3]]);
+        else if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && items.length) items[items.length - 1][1] += ' ' + lines[i].trim();
+        else break;
+      }
+      i--;
+      const tag = ordered ? 'ol' : 'ul';
+      out.push('<' + tag + '>' + items.map(([ind, t]) => '<li' + (ind ? ' style="margin-left:' + Math.min(ind, 12) * .6 + 'em"' : '') + '>' + inline(t) + '</li>').join('') + '</' + tag + '>');
+    } else if (!l.trim()) {
+      flush();
+    } else {
+      para.push(l.trim());
+    }
+  }
+  flush();
+  return out.join('\n');
+}
+
+document.querySelectorAll('#paneSeg button').forEach(b => b.onclick = () => setPane(b.dataset.pane));
+// Tabs move with the arrow keys, as tabs do.
+$('#paneSeg').addEventListener('keydown', e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const tabs = [...document.querySelectorAll('#paneSeg button')], i = tabs.indexOf(document.activeElement);
+  const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+  setPane(next.dataset.pane); next.focus(); e.preventDefault();
+});
+document.querySelectorAll('#paneSeg .ic').forEach(s => s.innerHTML = ICONS[s.dataset.icon]);
+
+// ---- install + notifications --------------------------------------------------------------
+// Notifications need a service worker (HTTPS) and, on iPhone, the page added to the home screen.
+// iPadOS says it's a Mac; a Mac with a touch screen doesn't exist, so that's how to tell.
+const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let swReg = null;
+
+function b64ToBytes(s) {
+  const pad = '='.repeat((4 - s.length % 4) % 4);
+  const raw = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+
+async function bellState() {
+  const bell = $('#bell');
+  if (!('serviceWorker' in navigator) || !window.isSecureContext) { bell.hidden = true; return; }
+  bell.hidden = false;
+  const sub = swReg && 'pushManager' in swReg ? await swReg.pushManager.getSubscription() : null;
+  bell.innerHTML = sub ? ICONS.bell : ICONS.bellOff;
+  bell.classList.toggle('on', !!sub);
+  bell.title = sub ? 'Notifications are on for this device' : 'Turn on notifications';
+}
+
+async function bellClick() {
+  if (iOS && !standalone) {
+    toast('On iPhone and iPad: Share → Add to Home Screen, then open nogt from there to turn on notifications.', false, true);
+    return;
+  }
+  if (!swReg || !('pushManager' in swReg)) { toast('This browser can’t receive notifications.', true); return; }
+  try {
+    const sub = await swReg.pushManager.getSubscription();
+    if (sub) { bellMenu(sub); return; }
+    if (await Notification.requestPermission() !== 'granted') { toast('Notifications are blocked for this site in your browser settings.', true); return; }
+    const { key } = await api('/api/push/key');
+    const s = await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+    const label = (iOS ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'browser') + (standalone ? ' app' : '');
+    await api('/api/push/subscribe', { subscription: s.toJSON(), label });
+    toast('Notifications on: you’ll hear when a session needs you');
+  } catch (e) { toast(e.message || String(e), true); }
+  bellState();
+}
+
+// With notifications on, the bell offers a test or turning them off, in one small menu.
+function bellMenu(sub) {
+  const old = $('#bellMenu'); if (old) { old.remove(); return; }
+  const menu = el('div'); menu.id = 'bellMenu'; menu.setAttribute('role', 'menu');
+  const item = (label, fn) => { const b = el('button', null, label); b.setAttribute('role', 'menuitem'); b.onclick = async () => {
+    menu.remove();
+    try { await fn(); } catch (e) { toast(e.message || String(e), true); }
+    bellState();
+  }; menu.append(b); };
+  menu.append(el('div', 'sub', 'Notifications are on for this device.'));
+  item('Send a test', async () => { await api('/api/push/test', { endpoint: sub.endpoint }); toast('Test sent'); });
+  item('Turn them off', async () => { await api('/api/push/unsubscribe', { endpoint: sub.endpoint }); await sub.unsubscribe(); toast('Notifications off'); });
+  document.body.append(menu);
+  menu.querySelector('button').focus();
+}
+document.addEventListener('click', e => { const m = $('#bellMenu'); if (m && !m.contains(e.target) && e.target.closest('#bell') === null) m.remove(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#bellMenu')) $('#bellMenu').remove(); });
+
+$('#bell').onclick = bellClick;
+$('#machinesLink').innerHTML = ICONS.machines;
+$('#bell').innerHTML = ICONS.bellOff;
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('/sw.js').then(r => { swReg = r; bellState(); }).catch(() => {});
+  // A tapped notification, when this window was already open: show that session.
+  navigator.serviceWorker.addEventListener('message', e => {
+    const u = e.data && e.data.open && new URL(e.data.open, location.origin);
+    if (u && u.origin === location.origin) {
+      location.hash = u.hash;
+      if (e.ports[0]) e.ports[0].postMessage('shown');   // so the worker doesn't reload this page
+    }
+  });
+}
+// iOS Safari scrolls the whole page up when the keyboard opens and doesn't scroll back when it
+// closes, leaving the header off-screen. In the session view, snap back once the keyboard is gone.
+function snapBack() {
+  if (current && !['TEXTAREA', 'INPUT'].includes((document.activeElement || {}).tagName)) window.scrollTo(0, 0);
+}
+$('#text').addEventListener('blur', () => setTimeout(snapBack, 80));
+if (window.visualViewport) visualViewport.addEventListener('resize', () => setTimeout(snapBack, 80));
+$('#q').value = view.q;
+$('#q').addEventListener('input', e => { view.q = e.target.value.trim(); saveView(); renderList(); });
+document.addEventListener('keydown', e => { if (e.key === '/' && !current && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') { e.preventDefault(); $('#q').focus(); } });
+
+// The sticky controls and the toast sit just under the header, whatever height it has.
+new ResizeObserver(() => document.documentElement.style.setProperty('--header-h', $('header').offsetHeight + 'px')).observe($('header'));
+// In a session, the screen (or Files) takes whatever height the window has left once what's above
+// it and the keys, message box and hint below it are placed, measured rather than guessed.
+function fitScreen() {
+  if (!current) return;
+  const box = pane === 'terminal' ? $('#out') : $('#changes'), root = document.documentElement.style;
+  const below = ['#keys', '.compose', '#hint'].reduce((h, q) => h + $(q).offsetHeight, 0) + 32;
+  root.setProperty('--below-screen', below + 'px');
+  root.setProperty('--screen-h', Math.max(window.innerHeight - box.getBoundingClientRect().top - window.scrollY - below, 192) + 'px');
+}
+const fit = new ResizeObserver(fitScreen);
+['header', '#dsub', '.panebar', '#stale', '#keys', '.compose', '#hint'].forEach(q => fit.observe($(q)));
+window.addEventListener('resize', fitScreen);
+// Back on the page after a while away: refresh now rather than at the next tick.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadList(); if (current) loadTail(); } });
+
+(async () => {
+  try { info = await api('/api/info'); } catch (e) { toast(e.message, true); }
+  if (info.version) $('#ver').textContent = 'nogt ' + info.version;
+  await loadList();
+  route();
+  setTimeout(() => every(4000, loadList), 4000);
+})();
+</script>
+</body>
+</html>

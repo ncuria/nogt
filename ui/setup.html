@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>nogt · set up this machine</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="stylesheet" href="/ui.css">
+<style>
+  main { max-width: 46rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+  h1 { font-size: 1.2rem; margin: 0 0 .4rem; }
+</style>
+</head>
+<body>
+<main>
+<h1 id="title">Set up this machine</h1>
+<p class="muted" id="intro">Loading…</p>
+<div id="out"></div>
+</main>
+<script src="/ui.js"></script>
+<script>
+(async () => {
+  const intro = $('#intro');
+  try {
+    const j = await api('/api/setup/' + encodeURIComponent(location.pathname.split('/').pop()));
+    $('#title').textContent = 'Set up ' + j.machine;
+    intro.textContent = 'Run these on this machine, in order. This page works only once: keep it open until you’re done. ' +
+      'Nothing here logs this machine in to the hub; it only joins it.';
+    $('#out').replaceChildren(renderSteps(j.steps));
+  } catch (e) { intro.className = 'err'; intro.textContent = e.message; }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,346 @@
+package main
+
+// `nogt hook`: the Claude Code hook handler (docs/design.md, "The core"). Reads the hook JSON on stdin and records
+// one row in ~/.nogt/nogt.db: event, session_id, cwd, a short detail, the tty, and the ancestor
+// pid chain (the core joins events to driver sessions by pid). It must be fast, never print to
+// stdout (Claude Code reads hook stdout on some events), and always exit 0.
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+var hookEventNames = []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Notification", "Stop", "SessionEnd"}
+
+func hookMain(args []string) {
+	if len(args) > 0 {
+		switch args[0] {
+		case "--print-config":
+			b, _ := json.MarshalIndent(map[string]any{"hooks": hookEntries()}, "", "  ")
+			fmt.Println(string(b))
+			return
+		case "--install":
+			if err := installHooks(true); err != nil {
+				fmt.Fprintln(os.Stderr, "nogt hook --install:", err)
+				os.Exit(1)
+			}
+			return
+		case "--uninstall":
+			if err := installHooks(false); err != nil {
+				fmt.Fprintln(os.Stderr, "nogt hook --uninstall:", err)
+				os.Exit(1)
+			}
+			return
+		}
+	}
+	defer os.Exit(0) // whatever happens, never fail or block Claude Code
+	if err := recordHook(os.Stdin); err != nil && os.Getenv("NOGT_HOOK_DEBUG") != "" {
+		fmt.Fprintln(os.Stderr, "nogt hook:", err)
+	}
+}
+
+// maxHookInput: the most of a hook's input that's read. A PostToolUse event carries the tool's
+// whole output, and the few fields nogt needs may come after it, so the input is read whole.
+const maxHookInput = 64 << 20
+
+// sqliteURI is the database at path as a SQLite URI, with query appended: the path escaped, so a
+// folder name with ? # % or a space in it can't be mistaken for part of the query.
+func sqliteURI(path, query string) string {
+	p := filepath.ToSlash(path)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p // C:/Users/... on Windows becomes /C:/Users/..., as file URIs have it
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String() + "?" + query
+}
+
+// hookProgram is the program Claude Code should run for its hooks: this one.
+func hookProgram() string {
+	self, _ := os.Executable() // empty if unknown: then the hook simply won't run, and doctor says so
+	if p, err := filepath.EvalSymlinks(self); err == nil {
+		self = p
+	}
+	return self
+}
+
+// hookFor is the hook that runs bin. It's the program and its arguments, with no shell between: a
+// shell's quoting differs by platform (on Windows, Claude uses Git Bash when it's installed and
+// PowerShell when it isn't), and with no shell there's no quoting to get wrong.
+func hookFor(bin string) map[string]any {
+	return map[string]any{"type": "command", "command": bin, "args": []any{"hook"}}
+}
+
+func hookEntries() map[string]any {
+	cmd := []any{hookFor(hookProgram())}
+	hooks := map[string]any{}
+	for _, e := range hookEventNames {
+		entry := map[string]any{"hooks": cmd}
+		if e == "PreToolUse" || e == "PostToolUse" {
+			entry["matcher"] = "*"
+		}
+		hooks[e] = []any{entry}
+	}
+	return hooks
+}
+
+// isNogtHook recognizes a hook nogt wrote (see hookFor): a program named nogt (or nogt.exe, or
+// this program's own name) with the one argument "hook". A program such as nogt-notify isn't ours.
+func isNogtHook(h map[string]any) bool {
+	prog, _ := h["command"].(string)
+	args, _ := h["args"].([]any)
+	if len(args) != 1 || args[0] != "hook" {
+		return false
+	}
+	base := prog[strings.LastIndexAny(prog, `/\`)+1:]
+	self, _ := os.Executable() // and whatever this program is called, which is what hookProgram gives
+	return base == "nogt" || base == "nogt.exe" || base == filepath.Base(self)
+}
+
+// withoutNogt removes nogt's commands from a list of hook groups, keeping every other hook. A
+// group is dropped only when nogt's commands were all it had.
+func withoutNogt(groups []any) []any {
+	kept := []any{}
+	for _, g := range groups {
+		m, ok := g.(map[string]any)
+		hs, _ := m["hooks"].([]any)
+		if !ok || hs == nil {
+			kept = append(kept, g)
+			continue
+		}
+		var others []any
+		for _, h := range hs {
+			if hm, _ := h.(map[string]any); !isNogtHook(hm) {
+				others = append(others, h)
+			}
+		}
+		switch {
+		case len(others) == len(hs):
+			kept = append(kept, g)
+		case len(others) > 0:
+			m2 := map[string]any{}
+			for k, v := range m {
+				m2[k] = v
+			}
+			m2["hooks"] = others
+			kept = append(kept, m2)
+		}
+	}
+	return kept
+}
+
+// claudeSettings is Claude Code's user settings file: in $CLAUDE_CONFIG_DIR when that's set (Claude
+// Code reads its settings from there instead), otherwise ~/.claude.
+func claudeSettings() string {
+	dir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "~" || strings.HasPrefix(dir, "~/") || strings.HasPrefix(dir, `~\`) {
+		dir = filepath.Join(home, dir[1:])
+	}
+	if dir == "" {
+		dir = filepath.Join(home, ".claude")
+	}
+	return filepath.Join(dir, "settings.json")
+}
+
+// installHooks merges (or removes) nogt's hooks in Claude Code's user settings (claudeSettings).
+// Other settings and other hooks are kept; a backup is written first; running it twice changes nothing.
+func installHooks(add bool) error {
+	path := claudeSettings()
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real // a settings file linked from elsewhere (a dotfiles folder) is changed where it lives
+	}
+	settings := map[string]any{}
+	orig, err := os.ReadFile(path)
+	if !add && os.IsNotExist(err) {
+		fmt.Println("no change:", path, "doesn't exist") // nothing to remove; don't create it
+		return nil
+	}
+	if err == nil {
+		if err := json.Unmarshal(orig, &settings); err != nil {
+			return fmt.Errorf("%s is not valid JSON (%v); not touching it", path, err)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	hooks, _ := settings["hooks"].(map[string]any)
+	if hooks == nil {
+		hooks = map[string]any{}
+	}
+	for e, mine := range hookEntries() {
+		list, _ := hooks[e].([]any)
+		kept := withoutNogt(list)
+		if add {
+			kept = append(kept, mine.([]any)...)
+		}
+		if len(kept) == 0 {
+			delete(hooks, e)
+		} else {
+			hooks[e] = kept
+		}
+	}
+	if len(hooks) == 0 {
+		delete(settings, "hooks")
+	} else {
+		settings["hooks"] = hooks
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false) // keep && and < > in other hooks' commands as they were written
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(settings); err != nil {
+		return err
+	}
+	out := buf.Bytes()
+	if string(out) == string(orig) {
+		fmt.Println("no change:", path)
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	mode := os.FileMode(0o600) // a new file is yours alone; an existing one keeps its permissions
+	if orig != nil {
+		if st, err := os.Stat(path); err == nil {
+			mode = st.Mode().Perm()
+		}
+		// A name of its own each time, so a quick install and uninstall never overwrite the
+		// backup of the file as it was before nogt touched it.
+		bak, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".bak-nogt-"+time.Now().Format("20060102-150405")+"-*")
+		if err != nil {
+			return err
+		}
+		_, err = bak.Write(orig)
+		if err = errors.Join(err, bak.Close()); err != nil {
+			return err
+		}
+		fmt.Println("backup:", bak.Name())
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-nogt-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // gone after the rename; cleans up after a failure
+	_, err = tmp.Write(out)
+	if err = errors.Join(err, tmp.Chmod(mode), tmp.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	if add {
+		fmt.Printf("installed nogt hooks (%d events) in %s -> %s\n", len(hookEventNames), path, hookProgram())
+		fmt.Println("New Claude sessions use them; in a running session, open /hooks to reload.")
+	} else {
+		fmt.Println("removed nogt hooks from", path)
+	}
+	return nil
+}
+
+func recordHook(r io.Reader) error {
+	raw, err := io.ReadAll(io.LimitReader(r, maxHookInput))
+	if err != nil {
+		return err
+	}
+	// Only the fields needed for status; PostToolUse payloads can be huge.
+	var p struct {
+		Event   string `json:"hook_event_name"`
+		Session string `json:"session_id"`
+		Cwd     string `json:"cwd"`
+		NType   string `json:"notification_type"`
+		Message string `json:"message"`
+		Tool    string `json:"tool_name"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return err
+	}
+	detail := p.Message
+	if detail == "" {
+		detail = p.Tool
+	}
+	if p.NType != "" {
+		detail = p.NType + ": " + detail
+	}
+	pids, tty := ancestry(os.Getpid())
+
+	if err := os.MkdirAll(filepath.Dir(hookDB()), 0o700); err != nil {
+		return err
+	}
+	// WAL: the hook writes while nogt reads every second, and neither waits for the other.
+	db, err := sql.Open("sqlite", sqliteURI(hookDB(), "_pragma=busy_timeout(2000)&_pragma=journal_mode(wal)&_pragma=synchronous(normal)"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := prepareHookDB(db); err != nil {
+		return err
+	}
+	strs := make([]string, len(pids))
+	for i, x := range pids {
+		strs[i] = fmt.Sprint(x)
+	}
+	_, err = db.Exec(`insert into events(ts, tty, pids, event, session_id, cwd, detail) values(?,?,?,?,?,?,?)`,
+		float64(time.Now().UnixNano())/1e9, tty, ","+strings.Join(strs, ",")+",", p.Event, p.Session, p.Cwd, detail)
+	return err
+}
+
+// walkAncestry follows parents from pid: the chain up to and including the nearest claude (or up
+// to init when there is none), and the first real tty seen. Processes named claude stacked
+// directly on each other (a launcher and the claude it starts) count as one claude, so the chain
+// takes them all; it stops at the first non-claude above them, such as the shell an outer claude
+// ran this claude from. lookup gives a process's parent, tty and base name.
+func walkAncestry(pid int, lookup func(int) (ppid int, tty, name string, ok bool)) ([]int, string) {
+	var pids []int
+	tty := ""
+	seen := map[int]bool{}
+	inClaude := false
+	for pid > 1 && !seen[pid] && len(pids) < 64 {
+		ppid, t, name, ok := lookup(pid)
+		isClaude := ok && name == "claude" && len(pids) > 0
+		if inClaude && !isClaude {
+			break // above the claude that ran this hook
+		}
+		seen[pid] = true
+		pids = append(pids, pid)
+		if !ok {
+			break
+		}
+		if tty == "" && t != "" && t != "??" && t != "?" {
+			tty = "/dev/" + t
+		}
+		inClaude = inClaude || isClaude
+		pid = ppid
+	}
+	return pids, tty
+}
+
+// prepareHookDB creates the events table and its indexes on first use, and now and then drops
+// events older than the 7 days anything reads.
+func prepareHookDB(db *sql.DB) error {
+	var v int
+	if err := db.QueryRow(`pragma user_version`).Scan(&v); err != nil {
+		return err
+	}
+	if v < 1 {
+		if _, err := db.Exec(`create table if not exists events(id integer primary key, ts real, tty text, event text,
+			session_id text, cwd text, detail text, pids text);
+		create index if not exists events_ts on events(ts);
+		create index if not exists events_session on events(session_id, id);
+		pragma user_version = 1;`); err != nil {
+			return err
+		}
+	}
+	if rand.IntN(200) == 0 { // about one hook call in 200
+		if _, err := db.Exec(`delete from events where ts < ?`, float64(time.Now().Unix()-8*86400)); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -1,0 +1,91 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call: # the release workflow runs all of this first
+permissions:
+  contents: read
+concurrency: # a newer push replaces a run still going for the same branch (a release's run has its tag to itself)
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - run: scripts/check.sh
+      - name: the macOS driver compiles and answers
+        run: |
+          osacompile -l JavaScript -o /dev/null drivers/nogt-driver-terminal-app
+          osascript -l JavaScript drivers/nogt-driver-terminal-app capabilities
+      - run: scripts/dist.sh "0.0.0-ci.${GITHUB_SHA::12}" build/dist
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - run: go test -race -count=3 ./...   # three runs, so a flaky test shows up here rather than after a release
+      - name: staticcheck (every platform's files)
+        # Pinned here by hand: Dependabot doesn't update a version inside a `run` line.
+        run: |
+          for os in darwin linux windows; do
+            GOOS=$os go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
+          done
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 ./...
+      - name: the Windows driver parses, compiles its C# and answers (Windows PowerShell 5.1, as on users' machines)
+        shell: powershell
+        run: |
+          $errs = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\drivers\nogt-driver-windows-console.ps1", [ref]$null, [ref]$errs) | Out-Null
+          if ($errs) { $errs; exit 1 }
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File drivers\nogt-driver-windows-console.ps1 capabilities
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File drivers\nogt-driver-windows-console.ps1 list
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - name: the image builds for both platforms, from its own builds and the way a release does
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=ci .
+          scripts/dist.sh 0.0.0-ci build/dist
+          docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=0.0.0-ci --build-context builds=build/dist .
+      - run: docker build --build-arg VERSION=ci -t nogt:ci .
+      - name: the image runs, read-only, and reports healthy
+        run: |
+          docker run -d --name hub --read-only --cap-drop ALL --security-opt no-new-privileges:true -v hubdata:/data nogt:ci
+          for i in $(seq 30); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' hub)" = healthy ] && exit 0
+            sleep 2
+          done
+          docker logs hub; exit 1

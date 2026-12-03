@@ -1,0 +1,48 @@
+/* nogt: what every page shares. Colors keep text at 4.5:1 or better against its background. */
+:root {
+  --bg: #fbfaf8; --fg: #1d1c1a; --mute: #75716b; --line: #e6e2dc; --card: #fff;
+  --pill-bg: #ece9e4; --pill-fg: #5c5852;
+  --amber: #b45309; --amber-ink: #92400e; --amber-bg: #fdf0dc;
+  --green: #15803d; --green-ink: #166534; --green-bg: #e3f4e8;
+  --blue: #1d4ed8; --red: #c0392b; --red-bg: #b91c1c;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --tap: 2.75rem; /* 44 px: the smallest comfortable touch target */
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161513; --fg: #ebe8e3; --mute: #9a958e; --line: #2c2a27; --card: #1e1d1b;
+    --pill-bg: #2c2a27; --pill-fg: #b3aea6;
+    --amber: #f5a524; --amber-ink: #f5a524; --amber-bg: #3a2a10;
+    --green: #4ade80; --green-ink: #4ade80; --green-bg: #12301d;
+    --blue: #8ab4ff; --red: #f87171; --red-bg: #b91c1c;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, sans-serif; }
+body { padding-bottom: env(safe-area-inset-bottom); }
+header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: .75rem;
+         padding: calc(env(safe-area-inset-top) + .6rem) max(1rem, env(safe-area-inset-right)) .6rem max(1rem, env(safe-area-inset-left));
+         background: var(--bg); border-bottom: 1px solid var(--line); }
+header h1 { font-size: 1rem; margin: 0; font-weight: 650; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a { color: var(--blue); }
+code, pre { font: 12.5px var(--mono); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: .5rem .8rem; cursor: pointer; }
+button:active { transform: translateY(1px); }
+.linkish { border: 0; background: none; padding: 0; font: inherit; color: var(--blue); text-decoration: underline; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
+/* 16 px in every field: iOS zooms the page into any field with smaller text. */
+input, select, textarea { font-size: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: .45rem .65rem; }
+@media (pointer: coarse) { button, input, select, .chip { min-height: var(--tap); } }
+.muted { color: var(--mute); }
+.err { color: var(--red); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for screen readers only */
+/* Steps with commands to copy (Machines and the setup page). */
+.steps { padding-left: 1.3rem; }
+.steps > li { margin-bottom: 1rem; }
+.cmd { display: flex; gap: .5rem; align-items: flex-start; margin: .35rem 0; }
+.cmd pre { flex: 1; margin: 0; background: var(--card); border: 1px solid var(--line); padding: .6rem .7rem;
+           border-radius: 8px; white-space: pre-wrap; word-break: break-all; }
+.cmd button { flex: none; }

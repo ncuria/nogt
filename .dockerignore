@@ -1,0 +1,13 @@
+# Not needed to build the image.
+build/
+docs/
+.git/
+# Credentials never belong in the image: the same backstop as .gitignore.
+*.key
+*.pem
+*.p12
+*.cer
+*.crt
+*.env
+secrets/
+web-token

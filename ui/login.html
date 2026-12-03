@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>nogt · log in</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
+<link rel="stylesheet" href="/ui.css">
+<style>
+  main { max-width: 22rem; margin: 18vh auto; padding: 0 1.2rem; }
+  h1 { font-size: 1.3rem; margin: 0 0 .3rem; }
+  p { color: var(--mute); margin: 0 0 1.2rem; font-size: .9rem; }
+  label { display: block; font-size: .9rem; margin-bottom: .3rem; }
+  input, button { width: 100%; padding: .7rem .8rem; border-radius: 10px; margin-bottom: .6rem; }
+  .e { color: var(--red); font-size: .9rem; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<main>
+<h1>nogt</h1>
+<p>Enter the token: run <code>nogt url</code> on the hub for a login link, or copy it from <code>~/.nogt/web-token</code>. Your password manager can keep it for you.</p>
+<form method="post" action="/login">
+<input type="text" name="username" value="nogt" autocomplete="username" readonly hidden>
+<label for="token">Token</label>
+<input type="password" id="token" name="password" autocomplete="current-password" autofocus required>
+<input type="hidden" id="next" name="next" value="{next}">
+<button class="primary">Log in</button>
+<div class="e" role="alert">{error}</div>
+</form>
+</main>
+<script>
+// A link to one session (from a notification, say) carries it after the #, which never reaches
+// the server: add it, so you land on that session once logged in.
+if (/^#\/[\w.:%@-]+$/.test(location.hash)) document.getElementById('next').value += location.hash;
+</script>
+</body>
+</html>

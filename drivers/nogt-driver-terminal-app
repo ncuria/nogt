@@ -1,0 +1,257 @@
+#!/usr/bin/osascript -l JavaScript
+// nogt-driver-terminal-app: the macOS Terminal.app driver (contract and mechanism: docs/design.md, "Drivers").
+//
+//   capabilities
+//   list [--tail N]               sessions running claude; --tail adds each one's last N screen lines
+//   read <id> <lines>
+//   send <id>                     text on stdin; always submits (Terminal appends Return to do script)
+//   keys <id> <key>...
+//   serve                         persistent mode: JSON-lines requests on stdin, responses on stdout
+//                                 {"id":1,"cmd":"read","args":["ttys014","40"],"stdin":"..."} -> {"id":1,"ok":true,"result":...}
+//   host                          {name, lan_ip} for this machine            (optional command)
+//   keep-awake <pid>              hold an idle-sleep assertion while <pid> lives (optional command)
+//
+// <id> is the tab's tty name, e.g. "ttys014". Output is JSON on stdout; errors go to stderr, exit 1.
+// Input uses Terminal's `do script … in tab`: no focus steal, works on a locked screen.
+
+ObjC.import('Foundation');
+
+const SA = Application.currentApplication();
+SA.includeStandardAdditions = true;
+const T = Application('Terminal');
+
+// Terminal appends Return to every `do script`, so each key arrives as "key, then Return".
+// Right/Left/Tab are therefore "move to the next field and press Enter there", which is what a
+// form's Submit tab needs; plain arrow navigation inside a list is not possible with this driver.
+const KEYS = { '1': '1', '2': '2', '3': '3', Esc: '\x1b', Return: '', 'Shift+Tab': '\x1b[Z', 'Ctrl+C': '\x03',
+               Tab: '\t', Right: '\x1b[C', Left: '\x1b[D' };
+const CAPABILITIES = {
+  driver: 'terminal-app', version: 1, keys: Object.keys(KEYS),
+  submit_optional: false,   // do script always appends Return
+  keys_add_return: true,    // every key is followed by Return (the UI labels keys accordingly)
+  works_locked: true, steals_focus: false,
+  serve: true,              // supports the persistent JSON-lines mode
+};
+
+function sh(cmd) {
+  try { return SA.doShellScript(cmd, { alteringLineEndings: false }); } catch (e) { return ''; }
+}
+function q(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
+function devOf(id) {
+  if (!/^ttys\d{3,4}$/.test(id || '')) throw new Error('bad id ' + id);
+  return '/dev/' + id;
+}
+
+// One Apple Event per property for all tabs (not one per tab).
+function tabs(withText) {
+  if (!T.running()) return [];
+  const wids = T.windows.id(), ttys = T.windows.tabs.tty(), titles = T.windows.tabs.customTitle();
+  const texts = withText ? T.windows.tabs.contents() : null;
+  const out = [];
+  wids.forEach((wid, w) => (ttys[w] || []).forEach((tty, i) =>
+    out.push({ wid, idx: i + 1, tty, title: titles[w][i] || '', text: texts ? texts[w][i] : null })));
+  return out;
+}
+
+function findTab(id) {
+  const dev = devOf(id);
+  const t = tabs(false).find(x => x.tty === dev);
+  if (!t) throw new Error('no Terminal.app tab with tty ' + dev);
+  return T.windows.byId(t.wid).tabs[t.idx - 1];
+}
+
+// The LAN address: the one on the interface the default route uses (Wi-Fi is en0 on laptops but
+// often en1 on desktop Macs, whose en0 is Ethernet), else the first of en0..en3 that has one.
+function lanIP() {
+  const ifc = (sh("route -n get default 2>/dev/null | awk '/interface:/{print $2}'") || '').trim();
+  for (const i of [ifc, 'en0', 'en1', 'en2', 'en3']) {
+    if (!/^[a-z0-9]+$/.test(i)) continue;
+    const ip = (sh('ipconfig getifaddr ' + i + ' 2>/dev/null') || '').trim();
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return ip;
+  }
+  return '';
+}
+
+// claude processes that have a terminal: { "/dev/ttysNNN": pid }. When one claude runs another
+// on the same terminal (claude -p from its Bash tool, say), the session is the outer one.
+function claudeProcs() {
+  const parent = {}, byTty = {}, nodes = [];
+  const add = (tty, pid) => (byTty['/dev/' + tty] = byTty['/dev/' + tty] || []).push(pid);
+  sh('ps -axo pid=,ppid=,tty=,comm=').split('\n').forEach(r => {
+    const m = r.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
+    if (!m) return;
+    parent[m[1]] = m[2];
+    if (m[3] === '??') return;
+    const name = m[4].split('/').pop();
+    if (name === 'claude') add(m[3], m[1]);            // the native install
+    else if (name === 'node') nodes.push([m[3], m[1]]); // maybe an npm install: its command line says
+  });
+  if (nodes.length) {
+    const args = {};
+    sh('ps -axo pid=,args=').split('\n').forEach(r => { const m = r.trim().match(/^(\d+)\s+(.*)$/); if (m) args[m[1]] = m[2]; });
+    // An npm install runs node on the @anthropic-ai/claude-code package; any other node isn't Claude.
+    for (const [tty, pid] of nodes) if (/@anthropic-ai\/claude-code(\/|\s|$)/.test(args[pid] || '')) add(tty, pid);
+  }
+  const out = {};
+  for (const [tty, pids] of Object.entries(byTty)) {
+    const mine = new Set(pids);
+    const inner = pid => { for (let p = parent[pid], n = 0; p && p !== '0' && p !== '1' && n < 64; p = parent[p], n++) if (mine.has(p)) return true; return false; };
+    const outer = pids.filter(p => !inner(p)).map(Number).sort((a, b) => a - b);
+    out[tty] = outer.length ? outer[0] : Math.min(...pids.map(Number));
+  }
+  return out;
+}
+
+// lsof per process is the slowest part of a listing; a claude process rarely changes cwd, so
+// cache it per pid (only matters in serve mode, where this process lives on).
+const CWD = {};
+function cwdOf(pid) {
+  const hit = CWD[pid];
+  if (hit && Date.now() - hit.at < 30000) return hit.cwd;
+  const line = sh('lsof -a -p ' + pid + ' -d cwd -Fn').split('\n').find(l => l.startsWith('n'));
+  const cwd = line ? line.slice(1) : '';
+  CWD[pid] = { cwd, at: Date.now() };
+  return cwd;
+}
+
+// tty mtime = last output to the tab, atime = last input typed into it (as `w` uses).
+function ttyTimes(devs) {
+  const res = {};
+  if (!devs.length) return res;
+  sh('stat -f "%N %m %a" ' + devs.map(q).join(' ')).split('\n').forEach(l => {
+    const [n, m, a] = l.trim().split(/\s+/);
+    if (n) res[n] = { out: Number(m), in: Number(a) };
+  });
+  return res;
+}
+
+function tail(text, n) {
+  const lines = String(text || '').split('\n').map(l => l.replace(/\s+$/, ''));
+  while (lines.length && !lines[lines.length - 1]) lines.pop();
+  return lines.slice(-n).join('\n');
+}
+
+function list(tailN) {
+  const procs = claudeProcs();
+  const live = tabs(tailN > 0).filter(t => procs[t.tty]);
+  const times = ttyTimes(live.map(t => t.tty));
+  return live.map(t => {
+    const s = { id: t.tty.slice(5), pid: procs[t.tty], cwd: cwdOf(procs[t.tty]), title: t.title,
+                last_output: (times[t.tty] || {}).out || 0, last_input: (times[t.tty] || {}).in || 0 };
+    if (tailN > 0) s.tail = tail(t.text, tailN);
+    return s;
+  });
+}
+
+function stdinText() {
+  const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+  return ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)) || '';
+}
+
+// stillClaude: whether Claude still runs in that tab, checked just before typing. nogt checks
+// too, but a second or two earlier; if Claude exited in between, the text and its Return would
+// go to the shell instead. One ps for one tty takes a few milliseconds.
+function stillClaude(id) {
+  const tty = devOf(id).replace('/dev/', '');
+  return sh('ps -t ' + tty + ' -o comm=,args=').split('\n').some(l =>
+    /(^|\/)claude(\s|$)/.test(l) || /@anthropic-ai\/claude-code(\/|\s|$)/.test(l));
+}
+
+function mustBeClaude(id) {
+  if (!stillClaude(id)) throw new Error('Claude is no longer running in ' + id + '; nothing was typed');
+}
+
+function send(id, text) {
+  const tab = findTab(id);
+  // Text stays text: line breaks and tabs, nothing else below a space, so nothing in it can end
+  // the bracketed paste early and run as keystrokes. nogt strips these too; this doesn't rely on it.
+  text = text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '').replace(/\s+$/, '');
+  if (!text) throw new Error('empty text');
+  mustBeClaude(id);
+  // Always a bracketed paste, then a bare Return after a pause. Claude Code treats a long burst of
+  // input as a paste, and a Return inside a paste is a newline, not "submit", so without the
+  // second Return a long message would sit unsent. If the first Return (which Terminal appends to
+  // the paste) did submit, the second lands on an empty prompt and does nothing.
+  T.doScript('\x1b[200~' + text + '\x1b[201~', { in: tab });
+  delay(0.5);
+  T.doScript('', { in: findTab(id) });
+}
+
+function keys(id, ks) {
+  ks.forEach(k => { if (!Object.prototype.hasOwnProperty.call(KEYS, k)) throw new Error('unsupported key ' + k); });
+  mustBeClaude(id);
+  ks.forEach(k => { T.doScript(KEYS[k], { in: findTab(id) }); delay(0.05); });
+}
+
+// One dispatcher for both one-shot commands and serve mode. Returns a plain object.
+function dispatch(cmd, rest, input) {
+  switch (cmd) {
+    case 'capabilities': return CAPABILITIES;
+    case 'list': {
+      const i = rest.indexOf('--tail');
+      return list(i >= 0 ? Number(rest[i + 1]) || 0 : 0);
+    }
+    case 'read': {
+      // contents = the visible screen; history = the whole scrollback (much bigger: only when asked).
+      const tab = findTab(rest[0]), n = Number(rest[1]) || 40;
+      const visible = tab.contents();
+      // --screen: the visible screen only, matching what list --tail returns, so a live view
+      // doesn't flip between the screen and the scrollback.
+      if (rest.includes('--screen') || n <= visible.split('\n').length) return { text: tail(visible, n) };
+      // history can come back empty (seen on some tabs and machines): never answer with less
+      // than the screen itself.
+      let history = '';
+      try { history = String(tab.history() || ''); } catch (e) {}
+      if (tail(history, n).split('\n').length < tail(visible, n).split('\n').length) return { text: tail(visible, n) };
+      return { text: tail(history, n), scrollback: true };
+    }
+    case 'send':
+      if (rest.includes('--no-submit')) throw new Error('this driver cannot place text without submitting');
+      send(rest[0], input()); return { ok: true };
+    case 'keys': keys(rest[0], rest.slice(1)); return { ok: true };
+    case 'host': return { name: sh('scutil --get LocalHostName').trim(), lan_ip: lanIP() };
+    case 'keep-awake':
+      if (!/^\d+$/.test(rest[0] || '')) throw new Error('keep-awake needs a pid');
+      sh('caffeinate -i -w ' + rest[0] + ' >/dev/null 2>&1 &');   // display may sleep; the machine stays reachable
+      return { ok: true };
+    default: throw new Error('usage: capabilities | list [--tail N] | read <id> <lines> | send <id> (stdin) | keys <id> <key>... | host | keep-awake <pid> | serve');
+  }
+}
+
+// Persistent mode: no osascript launch per request (~120 ms -> ~10 ms per read).
+function serve() {
+  const inp = $.NSFileHandle.fileHandleWithStandardInput, out = $.NSFileHandle.fileHandleWithStandardOutput;
+  const write = o => out.writeData($(JSON.stringify(o) + '\n').dataUsingEncoding($.NSUTF8StringEncoding));
+  // Bytes are collected until a chunk ends a line, then decoded together: a read can stop in the
+  // middle of a multi-byte character, and decoding that alone fails. Requests are one JSON object
+  // per line, and a raw newline never occurs inside one.
+  const pending = $.NSMutableData.data, NL = $('\n').dataUsingEncoding($.NSUTF8StringEncoding);
+  let buf = '';
+  for (;;) {
+    const data = inp.availableData;              // blocks until input or EOF
+    if (Number(data.length) === 0) return '';    // core went away
+    pending.appendData(data);
+    const n = Number(pending.length);
+    if (!pending.subdataWithRange($.NSMakeRange(n - 1, 1)).isEqualToData(NL)) continue;
+    buf += ObjC.unwrap($.NSString.alloc.initWithDataEncoding(pending, $.NSUTF8StringEncoding)) || '';
+    pending.setLength(0);
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+      if (!line.trim()) continue;
+      let req = {};
+      try {
+        req = JSON.parse(line);
+        write({ id: req.id, ok: true, result: dispatch(req.cmd, req.args || [], () => req.stdin || '') });
+      } catch (e) {
+        write({ id: req.id, ok: false, error: String((e && e.message) || e) });
+      }
+    }
+  }
+}
+
+function run(argv) {
+  const [cmd, ...rest] = argv;
+  if (cmd === 'serve') return serve();
+  return JSON.stringify(dispatch(cmd, rest, stdinText));
+}

@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>nogt · machines</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfaf8">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161513">
+<link rel="stylesheet" href="/ui.css">
+<style>
+  header a { color: var(--mute); text-decoration: none; font-size: .9rem; }
+  @media (pointer: coarse) { header a { min-height: var(--tap); display: inline-flex; align-items: center; } }
+  main { padding: .5rem 1rem 3rem; max-width: 46rem; margin: 0 auto; }
+  h2 { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--mute); margin: 1.6rem 0 .5rem; font-weight: 600; }
+  p { margin: .4rem 0; }
+  .err { font-size: .85em; margin-top: .25rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .7rem .8rem; margin-bottom: .5rem; }
+  .card pre { margin: 0; background: var(--card); border: 1px solid var(--line); padding: .6rem .7rem; border-radius: 8px; white-space: pre-wrap; word-break: break-all; }
+  .machine { display: grid; grid-template-columns: 1fr auto; gap: .15rem .8rem; align-items: baseline; position: relative; }
+  .machine .name { font-weight: 650; }
+  .machine .state { font-size: .85rem; }
+  .machine .state.on { color: var(--green-ink); }
+  .machine .meta { grid-column: 1 / -1; color: var(--mute); font-size: .85rem; }
+  .machine .act { grid-column: 1 / -1; margin-top: .3rem; }
+  .machine .act:empty { display: none; }
+  .machine:has(.trash) .act, .machine:has(.trash) .meta { padding-right: 2.2rem; }   /* clear of the trash icon */
+  .trash { position: absolute; right: .35rem; bottom: .35rem; display: grid; place-items: center; width: 2rem; height: 2rem;
+           padding: 0; border: 0; background: none; color: var(--mute); border-radius: 6px; }
+  .trash svg { width: 1.05rem; height: 1.05rem; }
+  .trash:hover, .trash:focus-visible { color: var(--red); background: var(--line); }
+  .machine.down { border-left: 3px solid var(--amber); background: var(--amber-bg); }
+  .machine.down .state, .machine.down .meta { color: var(--amber-ink); }
+  .machine.down .state { font-weight: 600; }
+  .spin::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .45em; vertical-align: -.1em;
+                  border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .form { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: .3rem .6rem .3rem 0; vertical-align: top; border-bottom: 1px solid var(--line); }
+  td code { word-break: break-all; color: var(--mute); }
+</style>
+</head>
+<body>
+<header><a href="/" aria-label="Back to sessions">← Sessions</a><h1>Machines</h1><a href="#downloads">Downloads</a></header>
+<main>
+<p class="muted" id="builds">Loading…</p>
+<p id="all" hidden><button id="allBtn" class="primary"></button> <span id="allOut" class="muted"></span></p>
+<div id="machines"></div>
+<p class="muted">Update sends that machine its new build from this hub. The machine checks the SHA-256, swaps it in and restarts nogt.</p>
+
+<h2>Add a machine</h2>
+<p>A machine joins by connecting out to this hub over TLS, so it needs no open port. Start here, on a device that’s already
+logged in (your phone, say): the new machine never opens this page and never logs in. It only gets the commands below, which
+download nogt with a one-time link, check it, and join.</p>
+<ol class="steps">
+<li><b>Name the new machine and choose its platform.</b>
+<div class="form">
+<label class="sr" for="m">Machine name</label><input id="m" placeholder="machine name, e.g. office-pc" pattern="[A-Za-z0-9._-]{1,48}">
+<label class="sr" for="plat">Platform</label><select id="plat">
+<option value="">Platform…</option>
+<option value="windows-amd64">Windows (most PCs)</option>
+<option value="windows-arm64">Windows on ARM</option>
+<option value="darwin-arm64">Mac with Apple silicon (M1 and later)</option>
+<option value="darwin-amd64">Mac with Intel</option>
+</select>
+<button id="go" class="primary">Create join code</button>
+</div>
+<p class="muted">The join code lets that one machine connect as itself, nothing more. A new code for the same name replaces the old one.</p></li>
+<li><b>On the new machine, run these commands</b>, with Claude Code already running there (in Terminal.app on a Mac; in PowerShell
+or Windows Terminal on Windows), so you can see it work. Get them there however suits you: a note, a message to yourself.
+<div id="out" class="muted">The commands appear here once you’ve created the code.</div></li>
+</ol>
+<p class="muted" id="pinNote"></p>
+
+<h2 id="downloads">Downloads</h2>
+<p class="muted" id="dlNote"></p>
+<table id="files"></table>
+</main>
+<script src="/ui.js"></script>
+<script>
+const ago = s => { const d = Math.max(0, Math.round(Date.now() / 1000 - s)); return d < 60 ? d + 's' : Math.floor(d / 60) + 'm ' + (d % 60) + 's'; };
+const when = iso => { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+let LATEST = '', PIN = '', pollTimer = null;
+
+async function builds() {
+  const b = await api('/api/builds');
+  LATEST = b.version || '';
+  PIN = b.pin || '';
+  $('#builds').textContent = LATEST ? 'Builds on this hub: nogt ' + LATEST + ' (built ' + when(b.built) + '); this hub runs ' + b.hub_version + '.'
+                                    : 'This hub has no builds to hand out yet; it runs ' + b.hub_version + '.';
+  $('#dlNote').textContent = LATEST ? 'nogt ' + LATEST + ', one file per platform, with its SHA-256.' : 'None yet.';
+  const t = $('#files'); t.replaceChildren();
+  for (const f of b.files || []) {
+    const tr = el('tr'), a = el('a', null, f.name); a.href = '/download/' + f.name;
+    const td1 = el('td'); td1.append(a);
+    const td3 = el('td'); td3.append(el('code', null, f.sha256));
+    tr.append(td1, el('td', 'muted', (f.size / 1e6).toFixed(1) + ' MB'), td3);
+    t.append(tr);
+  }
+  $('#pinNote').textContent = PIN
+    ? 'Machines recognize this hub by its key fingerprint, ' + PIN + ', which is part of every join code. ' +
+      (location.protocol === 'http:' ? 'You opened this page over plain HTTP, so on a network you don’t trust the commands could be altered on the way: ' +
+        'check that the fingerprint matches the "pin" in ~/.nogt/hub.json on the hub.' : '')
+    : 'Machines check this hub’s certificate the usual way.';
+}
+
+// busy: shows a button is working, and keeps a second tap from sending twice.
+async function busy(b, label, fn) {
+  const was = b.textContent;
+  b.disabled = true; b.textContent = label;
+  try { await fn(); } finally { b.disabled = false; b.textContent = was; }
+}
+
+async function startUpdate(m, b, act) {
+  await busy(b, 'Sending…', async () => {
+    try { await api('/api/machines/update', { machine: m.machine }); }
+    catch (e) { if (e.status !== 409) { act.append(el('div', 'err', e.message)); return; } }   // 409: already under way: just show it
+  });
+  machines();
+}
+
+// A time for people: today's as 14:05, a later one with its day.
+function endsAt(unix) {
+  const d = new Date(unix * 1000), hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? hm : d.toLocaleDateString([], { weekday: 'short' }) + ' ' + hm;
+}
+
+// Lucide's trash-2 (see THIRD_PARTY_NOTICES.md).
+const TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
+
+async function removeMachine(m, b, act) {
+  if (!confirm('Remove ' + m.machine + '? It’s disconnected now and its join code stops working. To come back, it needs a new join code.')) return;
+  b.disabled = true;
+  try { await api('/api/machines/remove', { machine: m.machine }); machines(); }   // its card goes
+  catch (e) { b.disabled = false; act.append(el('div', 'err', e.message)); }
+}
+
+// The list refreshes every 3 s while an update is under way, otherwise every 15 s; a failed
+// refresh says so and tries again, rather than stop.
+async function machines() {
+  clearTimeout(pollTimer);
+  let updating = false;
+  try { updating = render(await api('/api/machines')); }
+  catch (e) { $('#machines').replaceChildren(el('p', 'err', 'Can’t load the machines: ' + e.message)); }
+  pollTimer = setTimeout(function tick() { document.hidden ? (pollTimer = setTimeout(tick, 3000)) : machines(); }, updating ? 3000 : 15000);
+}
+
+function render(list) {
+  if (!Array.isArray(list)) throw new Error('an unexpected answer');
+  const box = $('#machines');
+  box.replaceChildren();
+  let updating = false;
+  for (const m of list) {
+    const waiting = !m.online && m.code_expires;   // a join code made, not used yet: nothing is wrong
+    const c = el('div', 'card machine' + (m.online || waiting ? '' : ' down'));
+    c.append(el('span', 'name', m.machine + (m.hub ? ' (hub)' : '')),
+             el('span', 'state' + (m.online ? ' on' : ''), m.online ? 'online' : waiting ? 'waiting' : 'offline'),
+             el('span', 'meta', [m.os ? m.os + '/' + m.arch : '', m.version || '', m.online ? m.sessions + ' session' + (m.sessions === 1 ? '' : 's') : (m.error || ''),
+                                 m.reconnects ? m.reconnects + ' reconnect' + (m.reconnects === 1 ? '' : 's') + ' since the hub started' : ''].filter(Boolean).join(' · ')));
+    const act = el('div', 'act');
+    // The hub tracks each update it sends: under way, failed (with the machine's own reason), or done.
+    if (m.updating_to) {
+      updating = true;
+      act.append(el('span', 'spin', 'Updating… ' + ago(m.updating_since)));
+      // A build on trial that never gets going is quiet too, until the machine puts the old one back.
+      if (!m.online && m.updating_until) act.append(el('div', 'muted', 'Quiet while the new build is tried. If that build fails, the machine puts the previous one back by itself. With no word by ' +
+        new Date(m.updating_until * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ', this is marked failed.'));
+    } else if (m.container && m.behind) {
+      act.append(el('span', 'muted', 'Runs from a container image: update it by pulling or building a new image.'));
+    } else if (m.unsupervised && m.behind) {
+      act.append(el('span', 'muted', 'Not running under nogt run or nogt install, so nothing would restart it after an update: update it by hand.'));
+    } else if (m.behind && m.online && m.os) {   // the hub decides "behind"; the page compares no versions itself
+      const b = el('button', null, m.update_failed ? 'Try again' : LATEST ? 'Update to ' + LATEST : 'Update');
+      b.onclick = () => startUpdate(m, b, act);
+      act.append(b);
+    } else if (LATEST && m.version === LATEST) act.append(el('span', 'muted', 'up to date'));
+    if (m.warning) act.append(el('div', 'err', m.warning));
+    if (waiting) act.append(el('div', 'muted', 'Waiting to join: its join code works until ' + endsAt(m.code_expires) + '.'));
+    if (!m.hub) {   // a lost or retired machine: its join code stops working and it's cut off now
+      const rm = el('button', 'trash');
+      rm.innerHTML = TRASH; rm.title = 'Remove ' + m.machine; rm.setAttribute('aria-label', 'Remove ' + m.machine);
+      rm.onclick = () => removeMachine(m, rm, act);
+      c.append(rm);
+    }
+    const why = m.update_failed || (m.version !== LATEST && m.update_error);   // {why, at}: at in the reader's own time
+    if (why && !m.updating_to) act.append(el('div', 'err', (why.at ? new Date(why.at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' ' : '') + why.why));
+    c.append(act);
+    box.append(c);
+  }
+  // Update all: offered when more than one machine is behind.
+  const behind = list.filter(m => m.behind && m.online && m.os && !m.container && !m.unsupervised && !m.updating_to);
+  $('#all').hidden = behind.length < 2;
+  const allBtn = $('#allBtn');
+  if (!allBtn.disabled) allBtn.textContent = 'Update all ' + behind.length + (LATEST ? ' to ' + LATEST : '');
+  allBtn.onclick = () => busy(allBtn, 'Sending…', async () => {
+    try {
+      await api('/api/machines/update-all', {});
+      $('#allOut').textContent = 'Under way. A hub that runs on its own (not from a container image) updates itself last, once the others are done.';
+    } catch (e) { $('#allOut').textContent = e.message; }
+    machines();
+  });
+  return updating;
+}
+
+$('#go').onclick = () => busy($('#go'), 'Creating…', async () => {
+  const m = $('#m').value.trim(), plat = $('#plat').value, out = $('#out');
+  if (!plat) { out.className = 'err'; out.textContent = 'Choose the platform first.'; return; }
+  let j;
+  try { j = await api('/api/join-token', { machine: m, platform: plat }); }
+  catch (e) { out.className = 'err'; out.textContent = e.message; return; }
+  out.className = '';
+  const mins = Math.round(j.expires_in / 60), setup = location.origin + j.setup;
+  const easy = el('div', 'card');
+  easy.append(el('p', null, 'Easiest: on the new machine, open this setup link in its browser. It shows these same commands there, ready to copy. It works once, for ' + mins + ' minutes, and needs no login.'),
+              commandRow(setup));
+  out.replaceChildren(easy, el('p', 'muted', 'Or run these on the new machine yourself:'), renderSteps(j.steps),
+    el('p', 'muted', 'These use the address this page was opened with (' + location.host + '). If the new machine reaches the hub at a different address, use that instead; the setup link page fills it in by itself. ' +
+                     'The join code and links are shown only now. If you lose them, create a new code for the same name.'));
+});
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) machines(); });
+if (location.pathname === '/download') $('#downloads').scrollIntoView();
+builds().catch(() => {}).finally(machines);   // the machines list shows even if the builds can't be read
+</script>
+</body>
+</html>

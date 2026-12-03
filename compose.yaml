@@ -1,0 +1,20 @@
+# nogt hub behind your reverse proxy (Caddy, nginx, Traefik...), which terminates TLS.
+#   docker compose up -d && docker compose exec nogt /nogt url      # how to log in (the token for your proxy's address)
+services:
+  nogt:
+    image: ghcr.io/ncuria/nogt:latest   # update: docker compose pull && docker compose up -d
+    build: .                            # or build it from this checkout: docker compose up -d --build
+    restart: unless-stopped
+    # Only the reverse proxy on this host should reach nogt: it trusts the proxy's X-Forwarded-*
+    # headers. If the proxy runs in a container, drop "ports" and put both on a shared network
+    # instead (proxy -> http://nogt:7420).
+    ports:
+      - "127.0.0.1:7420:7420"
+    volumes:
+      - nogt-data:/data
+    # nogt needs no privileges and writes only to /data.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  nogt-data:

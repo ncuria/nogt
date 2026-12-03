@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## 0.1.0 (unreleased)
+
+The first public release ([v0.1.0](https://github.com/ncuria/nogt/releases/tag/v0.1.0)).
+
+### Added
+- **Sessions:** every Claude Code session in Terminal.app (macOS) or PowerShell and Windows Terminal (Windows), on every machine, in one list, grouped by status, machine, parent folder or recent activity, with "needs you" first.
+- **A session view:** the live screen with scrollback, a message box, and the keys Claude asks for.
+- **Files:** the session's git repository, read-only, with what has changed first. Only files git tracks or would add are shown.
+- **Status:** read from the screen, or more accurately from optional Claude Code hooks (`nogt hook --install`).
+- **Notifications:** web push to a phone or browser when a session needs you (needs HTTPS).
+- **A fleet:** one hub; every other machine joins it by connecting out over TLS, so it needs no open port. Join with a code (or a single-use setup link), pinned to the hub's key. A join code nobody uses within 24 hours stops working, and a lost machine can be removed from your phone, which cuts it off at once.
+- **Updates:** the hub ships checked builds to its machines; a build that doesn't prove healthy (it crashes, hangs or never gets going) is rolled back by itself. A container hub is updated by pulling a new image.
+
+### Known limitations
+- **Windows:** limited testing.
+- **Linux:** no terminal driver yet. A Linux machine can be a hub (the container, or `nogt serve`), without sessions of its own.
+- **Not supported yet:** iTerm2, Ghostty, VS Code's terminal, tmux.
+- **macOS:** Terminal adds Return to everything typed, so `Tab`, `→` and `←` are each followed by Return, and Up/Down aren't offered.
+- **Self-update** needs something to restart nogt: `nogt run`, or the Windows background task (`nogt install`).
+- **Meant for your own network** (a LAN, or an overlay such as Tailscale or WireGuard), not the open internet. See [SECURITY.md](SECURITY.md).

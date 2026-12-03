@@ -1,0 +1,90 @@
+# On a version tag (v1.2.3): run the full CI first; then build every platform, attest where they
+# were built, attach them with the manifest, checksums and license notices to a draft release,
+# push the hub image (amd64 + arm64, with provenance and an SBOM) to ghcr.io/<owner>/<repo> under
+# its version, publish the release, and only then point the image's latest tag at it. If anything
+# fails, a draft that exists is deleted (the tag stays), so re-running the job starts clean, and
+# latest never moves to a release that didn't happen.
+#
+# A tag with a suffix (v1.2.3-rc.1) is a pre-release: marked so on GitHub, and its image is not
+# tagged latest, so hubs pulling latest never get it.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+  release:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+      id-token: write     # attestations: signed with the workflow's identity
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: false # this job publishes: it builds from nothing a cache could have slipped in
+      # The tag is checked before anything uses it, and reaches every later step as $VERSION and
+      # $PRE (environment variables), never pasted into a script's text.
+      - name: Version
+        id: v
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          # Letters, digits, dots and dashes only: an image tag can't hold a + (build metadata).
+          case "$v" in *[!0-9A-Za-z.-]* | "") echo "a tag is v plus letters, digits, dots and dashes only: $GITHUB_REF_NAME" >&2; exit 1 ;; esac
+          pre=false; case "$v" in *-*) pre=true ;; esac
+          { echo "VERSION=$v"; echo "PRE=$pre"; } >> "$GITHUB_ENV"
+          echo "pre=$pre" >> "$GITHUB_OUTPUT"
+      - name: Builds and manifest
+        run: scripts/dist.sh "$VERSION" build/dist
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: build/dist/nogt-*
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""; [ "$PRE" = true ] && pre=--prerelease
+          # The notes are this version's section of CHANGELOG.md; without one, GitHub's list of changes.
+          awk -v v="$VERSION" '/^## /{on = index($0, "## " v " ") == 1 || $0 == "## " v} on && !/^## /' CHANGELOG.md > notes.md
+          notes="--generate-notes"; [ -s notes.md ] && notes="--notes-file notes.md"
+          gh release create "$GITHUB_REF_NAME" build/dist/* LICENSE THIRD_PARTY_NOTICES.md $notes --draft $pre
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Hub image, under its version
+        # The image is made from this release's own builds (build/dist replaces its "builds" stage),
+        # so it serves exactly what was released. No emulation: it only copies files.
+        run: |
+          image=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION="$VERSION" --build-context builds=build/dist \
+            --provenance=mode=max --sbom=true -t "$image:$VERSION" --push .
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false
+      - name: Point latest at it (not for a pre-release)
+        if: steps.v.outputs.pre != 'true'
+        run: |
+          image=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          docker buildx imagetools create -t "$image:latest" "$image:$VERSION"
+      - name: Delete the draft after a failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$GITHUB_REF_NAME" --yes
+          fi

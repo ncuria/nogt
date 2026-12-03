@@ -1,0 +1,30 @@
+# Keeps the pinned GitHub Actions, the Go modules and the image's base up to date, a week at a
+# time. A new version waits a week before it's proposed, so a bad release is usually withdrawn
+# before it reaches here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      # modernc's sqlite is built against an exact libc version: they move together or not at all.
+      modernc:
+        patterns: ["modernc.org/*"]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
