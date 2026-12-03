@@ -203,7 +203,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ````
 
-## golang.org/x/sys@v0.49.0
+## golang.org/x/sys@v0.50.0
 
 `LICENSE`:
 
