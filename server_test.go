@@ -394,6 +394,9 @@ func TestPagesMatchTheirCSP(t *testing.T) {
 }
 
 func TestLoadCertNames(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a wildcard certificate's key is named *.example.net.key, which Windows can't have")
+	}
 	dir := t.TempDir()
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour), DNSNames: []string{"*.example.net"}}
@@ -609,6 +612,7 @@ func TestTextWaitsWhileClaudeAsks(t *testing.T) {
 // session whose screen does show one still waits.
 func TestStaleHookApprovalDoesntBlockText(t *testing.T) {
 	t.Setenv("NOGT_DB", filepath.Join(t.TempDir(), "nogt.db"))
+	t.Cleanup(closeEvents) // before the folder is removed: Windows can't delete an open file
 	t.Setenv("NOGT_FAKE_ASKING", "tty2")
 	db, err := sql.Open("sqlite", sqliteURI(hookDB(), "_pragma=busy_timeout(2000)"))
 	if err != nil {
@@ -645,6 +649,7 @@ func TestStaleHookApprovalDoesntBlockText(t *testing.T) {
 // on screen (between PreToolUse and the permission prompt's own event) doesn't let text through.
 func TestSendGuardGoesByTheScreen(t *testing.T) {
 	t.Setenv("NOGT_DB", filepath.Join(t.TempDir(), "nogt.db"))
+	t.Cleanup(closeEvents) // before the folder is removed: Windows can't delete an open file
 	t.Setenv("NOGT_FAKE_ASKING", "tty2")
 	db, err := sql.Open("sqlite", sqliteURI(hookDB(), "_pragma=busy_timeout(2000)"))
 	if err != nil {

@@ -1245,6 +1245,7 @@ func TestCheckJoin(t *testing.T) {
 				return
 			}
 			c.Write([]byte("SSH-2.0-OpenSSH_9.9\r\n"))
+			io.Copy(io.Discard, c) // until the client hangs up: closing first is an abort on Windows
 			c.Close()
 		}
 	}()

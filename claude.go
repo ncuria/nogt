@@ -124,6 +124,16 @@ var (
 	eventsMu   sync.Mutex
 )
 
+// closeEvents closes the hook database, if it's open. (Windows can't delete a file that's open.)
+func closeEvents() {
+	eventsMu.Lock()
+	defer eventsMu.Unlock()
+	if eventsDB != nil {
+		_ = eventsDB.Close()
+		eventsDB, eventsFile = nil, nil
+	}
+}
+
 // hookProblem logs a failure to read hook events once, again only if it changes, and forgets it
 // once a read works. Status then falls back to the screen, which is why it's not an error.
 var hookProblem struct {

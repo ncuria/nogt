@@ -40,8 +40,9 @@ jobs:
       - name: staticcheck (every platform's files)
         # Pinned here by hand: Dependabot doesn't update a version inside a `run` line.
         run: |
+          go install honnef.co/go/tools/cmd/staticcheck@2026.2.2   # built for this machine; GOOS below only picks the files it checks
           for os in darwin linux windows; do
-            GOOS=$os go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
+            GOOS=$os "$(go env GOPATH)/bin/staticcheck" ./...
           done
   windows:
     runs-on: windows-latest

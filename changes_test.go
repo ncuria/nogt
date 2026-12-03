@@ -286,8 +286,9 @@ func TestFileThroughLinkedFolder(t *testing.T) {
 // can't pass for the wrong reason; a filter from the user's own global config is left alone.
 func TestGitConfigCantRunPrograms(t *testing.T) {
 	dir := makeRepo(t)
-	marker := filepath.Join(t.TempDir(), "ran")
-	script := filepath.Join(t.TempDir(), "evil.sh")
+	// Forward slashes: git runs these through its shell, which on Windows reads a backslash as an escape.
+	marker := filepath.ToSlash(filepath.Join(t.TempDir(), "ran"))
+	script := filepath.ToSlash(filepath.Join(t.TempDir(), "evil.sh"))
 	os.WriteFile(script, []byte("#!/bin/sh\ntouch "+marker+"\ncat \"$1\" 2>/dev/null\n"), 0o700)
 	for _, kv := range [][2]string{{"core.fsmonitor", script}, {"diff.evil.textconv", script}, {"diff.external", script},
 		{"filter.evil.clean", script}, {"filter.evil.smudge", script}} {
@@ -369,8 +370,9 @@ func TestSubmoduleFiltersDontRun(t *testing.T) {
 		t.Skip("can’t add a submodule here:", err, string(out))
 	}
 	git(dir, "commit", "-qm", "add lib")
-	marker := filepath.Join(t.TempDir(), "ran")
-	script := filepath.Join(t.TempDir(), "evil.sh")
+	// Forward slashes: git runs these through its shell, which on Windows reads a backslash as an escape.
+	marker := filepath.ToSlash(filepath.Join(t.TempDir(), "ran"))
+	script := filepath.ToSlash(filepath.Join(t.TempDir(), "evil.sh"))
 	os.WriteFile(script, []byte("#!/bin/sh\ntouch "+marker+"\ncat\n"), 0o700)
 	lib := filepath.Join(dir, "lib")
 	git(lib, "config", "filter.evil.clean", script)

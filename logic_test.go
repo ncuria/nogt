@@ -819,7 +819,11 @@ func TestHubKeyIsMadeOnce(t *testing.T) {
 // The hook database works in a folder whose name looks like part of a URI, and the reader
 // follows the file when it's replaced.
 func TestHookDatabasePathsAndReplacement(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "odd ?name# 100%")
+	name := "odd ?name# 100%"
+	if runtime.GOOS == "windows" {
+		name = "odd #name 100%" // Windows allows no ? in a file name
+	}
+	dir := filepath.Join(t.TempDir(), name)
 	os.MkdirAll(dir, 0o700)
 	t.Setenv("NOGT_DB", filepath.Join(dir, "nogt.db"))
 	event := `{"hook_event_name":"Stop","session_id":"s9","cwd":"/x"}`
@@ -857,8 +861,8 @@ func TestInstallHooksKeepsModeAndBackups(t *testing.T) {
 	os.WriteFile(path, []byte(`{"theme":"dark"}`), 0o644)
 	os.Chmod(path, 0o644)
 	installHooks(true)
-	installHooks(false) // in the same second
-	if st, _ := os.Stat(path); st.Mode().Perm() != 0o644 {
+	installHooks(false)                                                                 // in the same second
+	if st, _ := os.Stat(path); runtime.GOOS != "windows" && st.Mode().Perm() != 0o644 { // Windows has no such bits
 		t.Errorf("mode %v, want 0644 as it was", st.Mode().Perm())
 	}
 	baks, _ := filepath.Glob(path + ".bak-nogt-*")
@@ -878,6 +882,9 @@ func TestInstallHooksKeepsModeAndBackups(t *testing.T) {
 
 // A failed install during a trial leaves that trial as it was, start time included.
 func TestFailedInstallKeepsTheTrial(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("on Windows the folder standing in the binary's way is renamed aside like the binary, so the switch doesn't fail this way")
+	}
 	bin := filepath.Join(t.TempDir(), "nogt")
 	os.WriteFile(bin, []byte("good"), 0o755)
 	h := sha256.Sum256([]byte("new"))
