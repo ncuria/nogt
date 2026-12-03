@@ -2,9 +2,11 @@
 
 **Watch and nudge your Claude Code sessions on all your machines, from your phone or any browser.**
 
-*Ногт* (nogt, pronounced "nokht") is Mongolian for "halter": the simple headgear, with no bit, used to lead or tie a horse. nogt takes a minimalist approach to watching and nudging your agents: no wrapper, no tmux, no IDE, no launcher; just optional hooks for more accurate status checking. You keep running `claude` in Terminal.app or PowerShell. nogt finds those sessions, allowing you to view and drive them remotely.
+Run `claude` in Terminal.app or PowerShell. nogt discovers your Claude sessions, streams them over your LAN or Tailscale/WireGuard network, lets you review and interact with them, and alerts you when an agent gets stuck on a permission prompt: no `tmux`, no IDE wrappers, and no cloud relays.
 
-It's one binary per machine (about 13 MB), with nothing else to install. The UI and the platform drivers are built in.
+- **No change to how you run Claude:** nogt reads and types into Terminal.app through its scripting (JXA) on macOS, and the console itself through `AttachConsole` on Windows.
+- **Single ~13 MB binary:** self-contained Go executable with embedded UI, platform drivers, and TLS fleet management.
+- **Built for mobile:** one-tap permission keys, live git diffs, and push notifications when a session needs you.
 
 <p align="center">
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/sessions-dark.png"><img src="docs/screenshots/sessions.png" width="200" alt="Every session, grouped by status, with the two that need you first"></picture>
@@ -22,6 +24,8 @@ It's one binary per machine (about 13 MB), with nothing else to install. The UI 
        │    │    │   each machine connects out to the hub over TLS
   desk-mac laptop office-pc     each runs `nogt`: reads its own terminals, types into them
 ```
+
+*Ногт* (nogt, pronounced "nokht") is Mongolian for a simple rope halter, used to lead a horse without a bit.
 
 ## What you get
 - **Every session at a glance:**
