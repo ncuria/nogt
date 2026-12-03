@@ -826,6 +826,7 @@ func TestHookDatabasePathsAndReplacement(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), name)
 	os.MkdirAll(dir, 0o700)
 	t.Setenv("NOGT_DB", filepath.Join(dir, "nogt.db"))
+	t.Cleanup(closeEvents) // before the folder is removed: Windows can't delete an open file
 	event := `{"hook_event_name":"Stop","session_id":"s9","cwd":"/x"}`
 	if err := recordHook(strings.NewReader(event)); err != nil {
 		t.Fatal(err)
@@ -835,6 +836,9 @@ func TestHookDatabasePathsAndReplacement(t *testing.T) {
 	}
 	if len(hookEvents()) == 0 {
 		t.Fatal("events should read back")
+	}
+	if runtime.GOOS == "windows" {
+		return // a file that's open can't be deleted there, so it can't be replaced under the reader either
 	}
 	os.Remove(filepath.Join(dir, "nogt.db"))
 	os.Remove(filepath.Join(dir, "nogt.db-wal"))
