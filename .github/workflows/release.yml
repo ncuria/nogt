@@ -26,10 +26,10 @@ jobs:
       id-token: write     # attestations: signed with the workflow's identity
       attestations: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false # this job publishes: it builds from nothing a cache could have slipped in
@@ -46,7 +46,10 @@ jobs:
           echo "pre=$pre" >> "$GITHUB_OUTPUT"
       - name: Builds and manifest
         run: scripts/dist.sh "$VERSION" build/dist
-      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+      # Signed build provenance needs a public repository (or GitHub Enterprise Cloud): a private
+      # copy, such as a sandbox for trying workflow changes, releases unsigned.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: ${{ !github.event.repository.private }}
         with:
           subject-path: build/dist/nogt-*
       - name: Draft release
@@ -58,8 +61,8 @@ jobs:
           awk -v v="$VERSION" '/^## /{on = index($0, "## " v " ") == 1 || $0 == "## " v} on && !/^## /' CHANGELOG.md > notes.md
           notes="--generate-notes"; [ -s notes.md ] && notes="--notes-file notes.md"
           gh release create "$GITHUB_REF_NAME" build/dist/* LICENSE THIRD_PARTY_NOTICES.md $notes --draft $pre
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
