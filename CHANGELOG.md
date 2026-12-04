@@ -2,6 +2,14 @@
 
 All notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.1.1 (2026-12-04)
+
+### Fixed
+- **macOS: finished Terminal tabs.** A tab whose process had ended ("[Process completed]") keeps its old tty, which macOS gives to the next new tab. nogt could take that dead tab for the new tab's Claude session: the session was listed more than once, its screen could read as closed while Claude was still running, and keys sent to it could go to the dead tab. Finished tabs are now skipped.
+
+### Changed
+- `golang.org/x/sys` 0.50.0.
+
 ## 0.1.0 (2026-12-02)
 
 The first public release ([v0.1.0](https://github.com/ncuria/nogt/releases/tag/v0.1.0)).
