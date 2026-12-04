@@ -54,7 +54,7 @@ serve                  JSON lines: {"id","cmd","args","stdin"} -> {"id","ok","re
 ### 3.1 macOS: `terminal-app` (JXA)
 - **Discovery:**
   - `ps` finds the `claude` processes that have a tty, and `node` processes running the `@anthropic-ai/claude-code` package (an npm install; that case is checked against a sample process list, not yet on a machine with npm Claude);
-  - one Apple Event per property lists every Terminal tab;
+  - one Apple Event per property lists every Terminal tab. A tab whose process has ended stays open with no processes but still reports its old tty, which macOS gives to the next new tab, so tabs with no processes are skipped: otherwise that tab would be taken for the new tab's session, listed twice, and its screen read, or keys typed, in place of the live one;
   - `lsof` gives each process's cwd, cached per pid.
 - **Activity times:** from the tty device, as `w` does it. Its mtime is the last output, its atime the last input. Transcript mtimes are unreliable: they're shared per folder and touched by unrelated activity.
 - **Input:** `do script "<bytes>" in tab`. It works on a locked screen, never changes focus, and needs only Terminal's own Automation permission (when nogt is started from Terminal).
