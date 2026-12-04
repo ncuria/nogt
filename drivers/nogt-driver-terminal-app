@@ -42,14 +42,20 @@ function devOf(id) {
   return '/dev/' + id;
 }
 
-// One Apple Event per property for all tabs (not one per tab).
+// One Apple Event per property for all tabs (not one per tab). A tab whose process has ended
+// ("[Process completed]") stays open with no processes but still reports its old tty, which
+// macOS gives to the next new tab: it's skipped, or it would be taken for that tab's session (a
+// second copy in the list, and its screen read, or keys typed, instead of the live tab's).
 function tabs(withText) {
   if (!T.running()) return [];
   const wids = T.windows.id(), ttys = T.windows.tabs.tty(), titles = T.windows.tabs.customTitle();
+  const procs = T.windows.tabs.processes();
   const texts = withText ? T.windows.tabs.contents() : null;
   const out = [];
-  wids.forEach((wid, w) => (ttys[w] || []).forEach((tty, i) =>
-    out.push({ wid, idx: i + 1, tty, title: titles[w][i] || '', text: texts ? texts[w][i] : null })));
+  wids.forEach((wid, w) => (ttys[w] || []).forEach((tty, i) => {
+    if (!(procs[w] && procs[w][i] && procs[w][i].length)) return;   // finished: nothing runs there
+    out.push({ wid, idx: i + 1, tty, title: titles[w][i] || '', text: texts ? texts[w][i] : null });
+  }));
   return out;
 }
 
