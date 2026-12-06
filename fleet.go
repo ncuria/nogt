@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -715,9 +714,9 @@ func (sv *Server) joinToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(b.Machine)
-	// A step-up once the hub has another machine: on a hub with none, a join code exposes
-	// nothing (a machine that joins gets no view of anything), so setting up the first is free.
-	if !sv.steppedUp(r) && slices.ContainsFunc(sv.joins.names(), func(n string) bool { return !strings.EqualFold(n, name) }) {
+	// A step-up, for every machine, the first too: many hubs only ever have one, so this is the
+	// one time it's asked, and a join code puts a machine under the hub's control.
+	if !sv.steppedUp(r) {
 		writeJSON(w, 403, sv.needStepUp())
 		return
 	}

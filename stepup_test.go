@@ -52,24 +52,20 @@ func TestStepUp(t *testing.T) {
 	}
 }
 
-// Setting up the first machine needs no step-up: on a hub with no other machine, a join code
-// exposes nothing. Once there is one, a join code for another machine needs one.
-func TestFirstMachineNeedsNoStepUp(t *testing.T) {
+// Every join code needs a step-up, the first machine's too: many hubs only ever have one.
+func TestJoinCodeNeedsStepUp(t *testing.T) {
 	defer os.Remove(joinTokensFile())
 	ts := newTestServer(t, "hub", false)
-	join := func(name string) int {
-		code, _, _ := ts.do(t, "POST", "/api/join-token", `{"machine":"`+name+`","platform":"darwin-arm64"}`, nil)
+	withBuilds(t, "9.9.9", strings.Repeat("e", 64))
+	join := func(name string, hdr map[string]string) int {
+		code, _, _ := ts.do(t, "POST", "/api/join-token", `{"machine":"`+name+`","platform":"linux-amd64"}`, hdr)
 		return code
 	}
-	if code := join("laptop"); code == 403 {
-		t.Error("the first machine's join code needs no step-up")
+	if code := join("laptop", nil); code != 403 {
+		t.Errorf("the first machine's join code needs a step-up: %d", code)
 	}
-	mintJoinToken("laptop")
-	if code := join("desk"); code != 403 {
-		t.Errorf("with a machine on the hub, another's join code needs a step-up: %d", code)
-	}
-	if code := join("laptop"); code == 403 {
-		t.Error("a new code for the hub's only machine isn't another machine")
+	if code := join("laptop", ts.stepUp(t)); code != 200 {
+		t.Errorf("with a step-up: %d", code)
 	}
 }
 
