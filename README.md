@@ -108,7 +108,7 @@ The Mac you started on is your **hub**: it serves the page and gathers the other
 - `nogt machine add <name>`, on the hub, prints the join command without the page. For a machine that has already joined, add `--replace`.
 
 ## Reaching it from anywhere
-Use a private overlay network (Tailscale, WireGuard or Twingate), not port forwarding. For HTTPS, which is needed for a home-screen app and secure cookies:
+Use a private overlay network (Tailscale, WireGuard or Twingate), not port forwarding. For HTTPS, which is needed for a home-screen app, secure cookies and passkeys (added in **Settings**, to log in without the token):
 - **Run the hub behind a reverse proxy.** The container image is made for this:
   ```sh
   docker compose up -d && docker compose exec nogt /nogt url      # hub only; how to log in
