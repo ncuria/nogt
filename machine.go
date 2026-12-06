@@ -156,8 +156,13 @@ func (sv *Server) runJoin(ctx context.Context, cfg joinConfig) {
 		reads: make(chan struct{}, 4), wq: map[string]chan func(){},
 		joinBackoff: cmp.Or(sv.joinBackoff, defaultJoinBackoff), supersededWait: cmp.Or(sv.supersededWait, defaultSupersededWait)}
 	go j.reportChanges(ctx)
-	go sv.watchJoinFile(ctx, cfg)
+	// The watcher holds join.lock (nogt join's "already running here"): when this ends, so has it.
+	wctx, stop := context.WithCancel(ctx)
+	watched := make(chan struct{})
+	go func() { sv.watchJoinFile(wctx, cfg); close(watched) }()
 	j.poll(ctx)
+	stop()
+	<-watched
 }
 
 // restart ends this process for its supervisor to start again (nogt run, or the Windows

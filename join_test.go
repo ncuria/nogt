@@ -1323,11 +1323,10 @@ func TestJoinFileHandover(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() { ts.sv.watchJoinFile(ctx, old); close(done) }()
-		time.Sleep(50 * time.Millisecond)
-		r, ok := joinRunningHere()
-		if !ok || r.Pid != os.Getpid() || r.Supervised != sup {
-			t.Errorf("supervised=%v: the running copy says so: %v %+v", sup, ok, r)
-		}
+		waitFor(t, "the running copy to say so", 5*time.Second, func() bool {
+			r, ok := joinRunningHere()
+			return ok && r.Pid == os.Getpid() && r.Supervised == sup
+		})
 		saveJoin(joinConfig{Hub: "https://hub.example", Token: "new"})
 		select {
 		case <-restarted:
