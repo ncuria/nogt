@@ -1293,6 +1293,11 @@ func TestJoinCodeForAJoinedMachine(t *testing.T) {
 	if code != 200 || !strings.Contains(body, `"rejoin"`) || !strings.Contains(body, "~/.nogt/bin/nogt join https://") {
 		t.Errorf("with replace, it's made, with the one command a machine already set up needs: %d %s", code, body)
 	}
+	// Made again (for another platform, say) before laptop used the new code: it's cut off already,
+	// so no need to ask, and it still gets the one command.
+	if code, body := join(`{"machine":"laptop","platform":"linux-amd64"}`); code != 200 || !strings.Contains(body, `"rejoin"`) {
+		t.Errorf("replaced but not yet used: made without asking, with the rejoin step: %d %s", code, body)
+	}
 	if _, body := join(`{"machine":"desk","platform":"linux-amd64"}`); strings.Contains(body, `"rejoin"`) {
 		t.Error("a new machine gets no rejoin step")
 	}
