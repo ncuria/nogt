@@ -71,7 +71,7 @@ download nogt with a one-time link, check it, and join.</p>
 </div>
 <div id="made" hidden><p id="madeFor"></p><button id="again" type="button">Add another machine</button></div>
 <div id="goErr" class="err" role="alert"></div>
-<p class="muted" id="addNote">The join code lets that one machine connect as itself, nothing more. A new code for the same name replaces the old one.</p></li>
+<p class="muted" id="addNote">The join code lets that one machine connect as itself, nothing more. A new code for the same name replaces the old one; for a machine that has already joined, that disconnects it until it joins again, so you’re asked first.</p></li>
 <li><b>On the new machine, run these commands</b>, with Claude Code already running there (in Terminal.app on a Mac; in PowerShell
 or Windows Terminal on Windows), so you can see it work. Get them there however suits you: a note, a message to yourself.
 <div id="out" class="muted">The commands appear here once you’ve created the code.</div></li>
@@ -228,7 +228,13 @@ $('#go').onclick = () => busy($('#go'), 'Creating…', async () => {
   if (!plat) { $('#goErr').textContent = 'Choose the platform first.'; return; }
   let j;
   try { j = await api('/api/join-token', { machine: m, platform: plat }); }
-  catch (e) { $('#goErr').textContent = e.message; return; }
+  catch (e) {
+    // A machine that has already joined: replacing its code disconnects it, so only if you say so.
+    if (e.status !== 409) { $('#goErr').textContent = e.message; return; }
+    if (!confirm(e.message + '\n\nMake a new code for ' + m + ' anyway?')) { $('#goErr').textContent = 'No new code made: ' + m + ' stays connected.'; return; }
+    try { j = await api('/api/join-token', { machine: m, platform: plat, replace: true }); }
+    catch (e) { $('#goErr').textContent = e.message; return; }
+  }
   $('#madeFor').replaceChildren('Join code made for ', el('b', null, m), ', ' + $('#plat').selectedOptions[0].textContent + '.');
   $('#addForm').hidden = $('#addNote').hidden = true; $('#made').hidden = false;
   out.className = '';
