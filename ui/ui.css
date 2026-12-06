@@ -46,3 +46,13 @@ input, select, textarea { font-size: 16px; background: var(--card); border: 1px 
 .cmd pre { flex: 1; margin: 0; background: var(--card); border: 1px solid var(--line); padding: .6rem .7rem;
            border-radius: 8px; white-space: pre-wrap; word-break: break-all; }
 .cmd button { flex: none; }
+
+/* The step-up prompt (ui.js) */
+dialog.stepup { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); padding: 1rem 1.1rem; width: min(22rem, calc(100vw - 2rem)); }
+dialog.stepup::backdrop { background: rgb(0 0 0 / .35); }
+dialog.stepup h2 { margin: 0 0 .3rem; font-size: 1.05rem; font-weight: 600; text-transform: none; letter-spacing: normal; color: var(--fg); }   /* not a page's section heading */
+dialog.stepup .muted { color: var(--mute); font-size: .88rem; margin: 0 0 .7rem; }
+dialog.stepup input[type=password] { width: 100%; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+dialog.stepup .err { color: var(--red); font-size: .85rem; min-height: 1.2em; margin: .35rem 0; }
+dialog.stepup .row { display: flex; justify-content: flex-end; gap: .5rem; }
+dialog.stepup .go { background: var(--fg); color: var(--bg); border-color: var(--fg); }

@@ -1112,6 +1112,7 @@ func TestRemoveMachine(t *testing.T) {
 	defer os.Remove(joinTokensFile())
 	tok, _ := mintJoinToken("laptop")
 	hub := newTestServer(t, "hub", false)
+	up := hub.stepUp(t) // removing a machine is protected
 	c := machineClient(hub.sv.pin, 30*time.Second)
 	sync := func(hold bool) (int, time.Duration) {
 		t0 := time.Now()
@@ -1134,7 +1135,7 @@ func TestRemoveMachine(t *testing.T) {
 	held := make(chan answer, 1)
 	go func() { c, d := sync(true); held <- answer{c, d} }()
 	time.Sleep(300 * time.Millisecond) // the long-poll is now waiting on the hub
-	if code, body, _ := hub.do(t, "POST", "/api/machines/remove", `{"machine":"laptop"}`, nil); code != 200 {
+	if code, body, _ := hub.do(t, "POST", "/api/machines/remove", `{"machine":"laptop"}`, up); code != 200 {
 		t.Fatalf("remove: %d %s", code, body)
 	}
 	select {
@@ -1154,10 +1155,10 @@ func TestRemoveMachine(t *testing.T) {
 	if _, listed := machineList(t, hub)["laptop"]; listed {
 		t.Error("a removed machine isn’t listed")
 	}
-	if code, _, _ := hub.do(t, "POST", "/api/machines/remove", `{"machine":"laptop"}`, nil); code != 404 {
+	if code, _, _ := hub.do(t, "POST", "/api/machines/remove", `{"machine":"laptop"}`, up); code != 404 {
 		t.Errorf("removing it again: %d", code)
 	}
-	if code, _, _ := hub.do(t, "POST", "/api/machines/remove", `{"machine":"hub"}`, nil); code != 400 {
+	if code, _, _ := hub.do(t, "POST", "/api/machines/remove", `{"machine":"hub"}`, up); code != 400 {
 		t.Errorf("the hub can’t remove itself: %d", code)
 	}
 }

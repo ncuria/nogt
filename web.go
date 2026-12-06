@@ -215,6 +215,7 @@ var iconRe = regexp.MustCompile(`^[a-z0-9-]+\.png$`)
 
 type Server struct {
 	s           *Sessions
+	settings    *settingsStore // the Settings page's options (settings.go)
 	joins       joinAuth
 	stopping    chan struct{} // closed on shutdown: open long-polls answer at once
 	dl          dlTokens      // one-time download links for updates
@@ -240,7 +241,7 @@ func newServer(s *Sessions, token string, behindProxy bool) *Server {
 	if err != nil {
 		panic(err) // the UI is compiled in: this can't happen
 	}
-	sv := &Server{s: s, token: token, behindProxy: behindProxy, ui: ui, stopping: make(chan struct{}), push: loadPushStore()}
+	sv := &Server{s: s, token: token, behindProxy: behindProxy, ui: ui, stopping: make(chan struct{}), push: loadPushStore(), settings: loadSettings()}
 	s.joined, s.joinedNames, s.joinExpires = sv.joins.has, sv.joins.names, sv.joins.expires
 	sv.handler = sv.routes()
 	return sv
@@ -299,6 +300,7 @@ func (sv *Server) routes() http.Handler {
 
 	m.HandleFunc("GET /{$}", sv.index)
 	m.Handle("GET /machines", sv.page(sv.machinesPage))
+	m.Handle("GET /settings", sv.page(sv.settingsPage))
 	m.Handle("GET /download", sv.page(sv.machinesPage)) // the page, scrolled to Downloads
 	m.Handle("GET /download/{file}", sv.page(sv.downloadFile))
 
@@ -312,6 +314,9 @@ func (sv *Server) routes() http.Handler {
 	}
 	m.Handle("GET /api/push/key", sv.api(sv.pushKey))
 
+	m.Handle("POST /api/stepup", sv.write(sv.stepUp))
+	m.Handle("GET /api/settings", sv.api(sv.settingsGet))
+	m.Handle("POST /api/settings", sv.write(sv.settingsSet))
 	m.Handle("POST /api/send", sv.write(sv.input))
 	m.Handle("POST /api/keys", sv.write(sv.input))
 	m.Handle("POST /api/push/subscribe", sv.write(sv.pushAPI))
@@ -328,7 +333,7 @@ func (sv *Server) routes() http.Handler {
 		case strings.HasPrefix(r.URL.Path, "/api/"):
 			writeJSON(w, 404, map[string]string{"error": "not found"})
 		case !sv.authed(r):
-			sv.loginPage(w, r.URL.Path, "")
+			sv.loginPage(w, r, r.URL.Path, "")
 		default:
 			http.NotFound(w, r)
 		}
@@ -340,7 +345,7 @@ func (sv *Server) routes() http.Handler {
 func (sv *Server) page(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !sv.authed(r) {
-			sv.loginPage(w, r.URL.Path, "")
+			sv.loginPage(w, r, r.URL.Path, "")
 			return
 		}
 		h(w, r)
@@ -472,7 +477,7 @@ func lastForwarded(r *http.Request, name string) string {
 func (sv *Server) login(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if err := r.ParseForm(); err != nil {
-		sv.loginPage(w, "/", "That didn’t arrive in one piece. Try again.")
+		sv.loginPage(w, r, "/", "That didn’t arrive in one piece. Try again.")
 		return
 	}
 	next := r.PostForm.Get("next")
@@ -480,7 +485,7 @@ func (sv *Server) login(w http.ResponseWriter, r *http.Request) {
 		next = "/"
 	}
 	if !sv.limit.allow(sv.clientIP(r)) {
-		sv.loginPage(w, next, "Too many attempts. Wait a minute.")
+		sv.loginPage(w, r, next, "Too many attempts. Wait a minute.")
 		return
 	}
 	if sv.isToken(strings.TrimSpace(r.PostForm.Get("password"))) {
@@ -490,17 +495,24 @@ func (sv *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	logf("login FAILED from %s", sv.clientIP(r))
 	time.Sleep(time.Second)
-	sv.loginPage(w, next, "Wrong token.")
+	sv.loginPage(w, r, next, "Wrong token.")
 }
 
-func (sv *Server) loginPage(w http.ResponseWriter, next, errMsg string) {
+// hubAccount: the username the login page and the step-up prompt give a password manager:
+// "nogt @ " and the address the page was reached by.
+func hubAccount(r *http.Request) string { return "nogt @ " + r.Host }
+
+func (sv *Server) loginPage(w http.ResponseWriter, r *http.Request, next, errMsg string) {
 	b, err := fs.ReadFile(sv.ui, "login.html")
 	if err != nil {
 		http.Error(w, "login page missing", 500)
 		return
 	}
 	// The fixed username in the form lets password managers save the token as "nogt @ this address".
-	page := strings.NewReplacer("{next}", html.EscapeString(next), "{error}", html.EscapeString(errMsg)).Replace(string(b))
+	// The username names the hub, so a password manager keeps each hub's token apart (and the
+	// step-up prompt, which uses the same name, finds it).
+	page := strings.NewReplacer("{next}", html.EscapeString(next), "{error}", html.EscapeString(errMsg),
+		"{user}", html.EscapeString(hubAccount(r))).Replace(string(b))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	setCSP(w.Header(), page)
@@ -545,7 +557,7 @@ func (sv *Server) file(w http.ResponseWriter, name, ctype string) {
 func (sv *Server) index(w http.ResponseWriter, r *http.Request) {
 	if t := r.URL.Query().Get("t"); t != "" { // the same limit and log as the login form
 		if !sv.limit.allow(sv.clientIP(r)) {
-			sv.loginPage(w, "/", "Too many attempts. Wait a minute.")
+			sv.loginPage(w, r, "/", "Too many attempts. Wait a minute.")
 			return
 		}
 		if sv.isToken(t) {
@@ -555,11 +567,11 @@ func (sv *Server) index(w http.ResponseWriter, r *http.Request) {
 		}
 		logf("login FAILED from %s (login link)", sv.clientIP(r))
 		time.Sleep(time.Second)
-		sv.loginPage(w, "/", "That login link is wrong or out of date.")
+		sv.loginPage(w, r, "/", "That login link is wrong or out of date.")
 		return
 	}
 	if !sv.authed(r) {
-		sv.loginPage(w, "/", "")
+		sv.loginPage(w, r, "/", "")
 		return
 	}
 	sv.file(w, "index.html", "text/html; charset=utf-8")
@@ -567,6 +579,10 @@ func (sv *Server) index(w http.ResponseWriter, r *http.Request) {
 
 func (sv *Server) machinesPage(w http.ResponseWriter, r *http.Request) {
 	sv.file(w, "machines.html", "text/html; charset=utf-8")
+}
+
+func (sv *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
+	sv.file(w, "settings.html", "text/html; charset=utf-8")
 }
 
 func (sv *Server) info(w http.ResponseWriter, r *http.Request) {

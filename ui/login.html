@@ -22,7 +22,7 @@
 <h1>nogt</h1>
 <p>Enter the token: run <code>nogt url</code> on the hub for a login link, or copy it from <code>~/.nogt/web-token</code>. Your password manager can keep it for you.</p>
 <form method="post" action="/login">
-<input type="text" name="username" value="nogt" autocomplete="username" readonly hidden>
+<input type="text" name="username" value="{user}" autocomplete="username" readonly hidden>
 <label for="token">Token</label>
 <input type="password" id="token" name="password" autocomplete="current-password" autofocus required>
 <input type="hidden" id="next" name="next" value="{next}">
