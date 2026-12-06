@@ -233,6 +233,8 @@ type Server struct {
 
 	// Waits in this machine's connection to its hub; zero means the default. Tests shorten them.
 	joinBackoff, supersededWait time.Duration
+	joinWatchEvery              time.Duration // how often a joined machine checks join.json for a new code (default 3 s)
+	onRestart                   func()        // tests: instead of exiting for the supervisor to restart this process
 
 	handler  http.Handler // the routes, built in newServer
 	updating atomic.Bool  // an update of this machine is under way

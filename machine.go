@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -155,7 +156,76 @@ func (sv *Server) runJoin(ctx context.Context, cfg joinConfig) {
 		reads: make(chan struct{}, 4), wq: map[string]chan func(){},
 		joinBackoff: cmp.Or(sv.joinBackoff, defaultJoinBackoff), supersededWait: cmp.Or(sv.supersededWait, defaultSupersededWait)}
 	go j.reportChanges(ctx)
+	go sv.watchJoinFile(ctx, cfg)
 	j.poll(ctx)
+}
+
+// restart ends this process for its supervisor to start again (nogt run, or the Windows
+// background task); only called when supervised.
+func (sv *Server) restart() {
+	if sv.onRestart != nil {
+		sv.onRestart()
+		return
+	}
+	os.Exit(0)
+}
+
+// A joined nogt that's running says so in joinRunningFile, under a lock that ends with the
+// process, so that `nogt join` on a machine already set up hands over the new code rather than
+// starting a second copy.
+func joinLockFile() string    { return filepath.Join(nogtDir, "join.lock") }
+func joinRunningFile() string { return filepath.Join(nogtDir, "join-running.json") }
+
+type joinRunning struct {
+	Pid        int  `json:"pid"`
+	Supervised bool `json:"supervised"` // nogt run, or the Windows background task: it restarts nogt when it exits
+}
+
+// joinRunningHere: the joined nogt already running on this machine, if any.
+func joinRunningHere() (joinRunning, bool) {
+	unlock, err := tryLockFile(joinLockFile())
+	if err == nil {
+		unlock()
+		return joinRunning{}, false
+	}
+	var r joinRunning
+	if !errors.Is(err, errLocked) {
+		return r, false
+	}
+	b, _ := os.ReadFile(joinRunningFile())
+	_ = json.Unmarshal(b, &r)
+	return r, true
+}
+
+// watchJoinFile: when `nogt join` saves a new code (the hub replaced this machine's), a
+// supervised nogt exits so its supervisor starts it again with the new code; one started by hand
+// says to restart it. It also holds the lock that tells nogt join this copy is running.
+func (sv *Server) watchJoinFile(ctx context.Context, cfg joinConfig) {
+	if f, err := openLocked(joinLockFile(), false); err == nil { // a second copy just doesn't hold it
+		defer f.Close()
+		b, _ := json.Marshal(joinRunning{Pid: os.Getpid(), Supervised: supervised()})
+		_ = writeFileAtomic(joinRunningFile(), b)
+	}
+	t := time.NewTicker(cmp.Or(sv.joinWatchEvery, 3*time.Second))
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		now, err := loadJoin()
+		if err != nil || now == cfg {
+			continue
+		}
+		if !supervised() {
+			logOnce("join-file", "join: "+joinFile()+" has a new join code: restart nogt to use it")
+			continue
+		}
+		logf("join: %s has a new join code (nogt join); restarting to use it", joinFile())
+		sv.restart()
+		return
+	}
 }
 
 // poll holds the long-poll open, round after round, and starts each command it brings.
@@ -439,6 +509,15 @@ func joinMain(args []string) {
 	if err := saveJoin(cfg); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+	// Already set up here: the nogt that's running takes the new code over; no second copy.
+	if r, ok := joinRunningHere(); ok {
+		if r.Supervised {
+			fmt.Printf("saved %s; the nogt already running here (pid %d) restarts with the new code in a few seconds\n", joinFile(), r.Pid)
+		} else {
+			fmt.Printf("saved %s; a nogt started by hand is running here (pid %d) with the old code: stop it and start it again\n", joinFile(), r.Pid)
+		}
+		return
 	}
 	fmt.Println("saved", joinFile(), "- joining", cfg.Hub)
 	serveMain(append([]string{"--join"}, args[2:]...))
