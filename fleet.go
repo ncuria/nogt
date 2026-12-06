@@ -709,6 +709,7 @@ func (sv *Server) joinToken(w http.ResponseWriter, r *http.Request) {
 	var b struct {
 		Machine  string `json:"machine"`
 		Platform string `json:"platform"` // e.g. darwin-arm64, windows-amd64
+		Replace  bool   `json:"replace"`  // yes, replace a joined machine's code (see below)
 	}
 	if !decode(w, r, 4096, &b) {
 		return
@@ -738,6 +739,14 @@ func (sv *Server) joinToken(w http.ResponseWriter, r *http.Request) {
 	f, ok := m.Files[file]
 	if !ok {
 		writeErr(w, badRequest{"no " + file + " build on this hub"})
+		return
+	}
+	// A machine that has joined loses its connection when its code is replaced, until it joins
+	// again with the new one: that's how a machine whose setup was lost comes back, but never by
+	// accident, so the request must say so.
+	if sv.joins.has(name) && sv.joins.expires(name) == 0 && !b.Replace {
+		writeJSON(w, 409, map[string]any{"joined": true,
+			"error": name + " has already joined. A new code disconnects it until it joins again with the new code."})
 		return
 	}
 	tok, err := mintJoinToken(name)

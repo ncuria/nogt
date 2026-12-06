@@ -1262,3 +1262,34 @@ func TestCheckJoin(t *testing.T) {
 		t.Errorf("an unreachable hub must not stop the join: %v %q", ok, why)
 	}
 }
+
+// A new code for a machine that has already joined disconnects it, so the hub makes one only when
+// the request says to replace it. A code that's still waiting to be used is simply replaced.
+func TestJoinCodeForAJoinedMachine(t *testing.T) {
+	defer os.Remove(joinTokensFile())
+	hub := newTestServer(t, "hub", false)
+	withBuilds(t, "9.9.9", strings.Repeat("e", 64))
+	up := hub.stepUp(t)
+	join := func(body string) (int, string) {
+		code, out, _ := hub.do(t, "POST", "/api/join-token", body, up)
+		return code, out
+	}
+	if code, _ := join(`{"machine":"laptop","platform":"linux-amd64"}`); code != 200 {
+		t.Fatalf("a first code: %d", code)
+	}
+	if code, _ := join(`{"machine":"laptop","platform":"linux-amd64"}`); code != 200 {
+		t.Errorf("an unused code is replaced without asking: %d", code)
+	}
+	tok, _ := mintJoinToken("laptop")
+	markUsed("laptop", hashToken(tok))
+	hub.sv.joins.reset()
+	if code, body := join(`{"machine":"laptop","platform":"linux-amd64"}`); code != 409 || !strings.Contains(body, "already joined") {
+		t.Errorf("a joined machine's code isn't replaced unasked: %d %s", code, body)
+	}
+	if !hub.sv.joins.has("laptop") || hub.sv.joins.expires("laptop") != 0 {
+		t.Error("refused, so its code still works")
+	}
+	if code, _ := join(`{"machine":"laptop","platform":"linux-amd64","replace":true}`); code != 200 {
+		t.Errorf("with replace: %d", code)
+	}
+}
