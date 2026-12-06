@@ -97,13 +97,9 @@ func (sv *Server) grantStepUp(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]int64{"until": until.Unix()})
 }
 
-// settingsGet is GET /api/settings: the settings, and until when this browser's step-up lasts.
+// settingsGet is GET /api/settings: the settings.
 func (sv *Server) settingsGet(w http.ResponseWriter, r *http.Request) {
-	var until int64
-	if t := sv.stepUpUntil(r); !t.IsZero() {
-		until = t.Unix()
-	}
-	writeJSON(w, 200, map[string]any{"step_up": sv.settings.get().StepUp, "stepped_up_until": until})
+	writeJSON(w, 200, map[string]any{"step_up": sv.settings.get().StepUp})
 }
 
 // settingsSet is POST /api/settings {step_up}. Turning step-up off needs a step-up (or a borrowed

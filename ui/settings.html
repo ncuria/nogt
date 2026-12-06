@@ -67,9 +67,7 @@
 const box = $('#stepUp');
 function show(s) {
   box.checked = s.step_up; box.disabled = false;
-  const left = s.stepped_up_until ? Math.ceil((s.stepped_up_until * 1000 - Date.now()) / 60000) : 0;
-  $('#state').textContent = !s.step_up ? 'Off: sensitive actions go ahead without asking.'
-    : left > 0 ? 'You confirmed recently: no need to again for ' + left + ' more minute' + (left === 1 ? '' : 's') + '.' : '';
+  $('#state').textContent = s.step_up ? '' : 'Off: sensitive actions go ahead without asking.';
 }
 box.onchange = async () => {
   const want = box.checked;
