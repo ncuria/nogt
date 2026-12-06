@@ -86,7 +86,7 @@
   #changes { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin: .5rem 0;
              height: var(--screen-h, calc(100dvh - 21rem)); min-height: 12rem; overflow: auto; }
   #changes .head { display: flex; align-items: center; gap: .5rem; padding: .5rem .7rem; border-bottom: 1px solid var(--line);
-                   color: var(--mute); font-size: .8rem; position: sticky; top: 0; background: var(--card); }
+                   color: var(--mute); font-size: .8rem; position: sticky; top: 0; z-index: 2; background: var(--card); }   /* above a blurred file, which makes its own layer */
   #changes .head .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #changes .head button { padding: .2rem .55rem; font-size: .8rem; }
   #changes .empty { padding: 1.5rem .7rem; }
@@ -137,8 +137,14 @@
   .fitem.ign.dir > svg { color: var(--mute); }
   .ignTag { font: 11px var(--mono); color: var(--mute); border: 1px solid var(--line); border-radius: 5px; padding: 0 .3rem; white-space: nowrap; }
   /* An ignored file's contents blur when left alone or when the page goes to the background. */
+  .veilbox { position: relative; }
   .veil { transition: filter .2s; }
   .veil.veiled { filter: blur(7px); user-select: none; -webkit-user-select: none; pointer-events: none; }
+  /* Show, centered over the blurred contents and kept in view while they scroll. */
+  .unveil { position: absolute; inset: 0; }
+  .unveil button { position: sticky; top: 42%; display: flex; align-items: center; gap: .4rem; margin: 3rem auto;
+    padding: .55rem 1rem; border-radius: 999px; background: var(--fg); color: var(--bg); border-color: var(--fg); box-shadow: 0 2px 10px rgb(0 0 0 / .2); }
+  .unveil button svg { width: 16px; height: 16px; }
   #changes .head .eyeBtn { display: inline-flex; align-items: center; gap: .3rem; }
   #changes .head .eyeBtn svg { width: 15px; height: 15px; }
   .fitem .changed { color: var(--amber-ink); }
@@ -1118,6 +1124,14 @@ async function openFile(path, mode, ign) {
     head.append(eye);
     body = el('div', 'veil');
   }
+  const unveil = ign ? el('div', 'unveil') : null;
+  if (unveil) {
+    unveil.hidden = true;
+    const b = el('button'); b.type = 'button';
+    b.innerHTML = ICONS.eye + '<span>Show</span>';
+    b.setAttribute('aria-label', 'Show the file’s contents');
+    unveil.append(b);
+  }
   if (change && change.status !== 'deleted' && !change.binary) {
     const seg = el('div', 'seg');
     for (const [m, label] of [['file', 'File'], ['diff', 'Changes']]) {
@@ -1128,7 +1142,7 @@ async function openFile(path, mode, ign) {
     head.append(seg);
   }
   box.append(head);
-  if (ign) box.append(body);
+  if (ign) { const vb = el('div', 'veilbox'); vb.append(body, unveil); box.append(vb); }
   try {
     if (mode === 'diff') {
       const d = await api('/api/diff?' + q('id', id) + '&' + q('path', path));
@@ -1157,7 +1171,7 @@ async function openFile(path, mode, ign) {
       body.append(pre);
     }
     if (f.truncated) box.append(el('div', 'more', 'Showing the first ' + Math.round(f.text.length / 1024) + ' KB of ' + Math.round(f.size / 1024) + ' KB.'));
-    if (ign) startVeil(body, eye);
+    if (ign) startVeil(body, eye, unveil);
   } catch (e) { if (still()) box.append(el('div', 'empty', e.message)); }
 }
 
@@ -1168,12 +1182,13 @@ async function openFile(path, mode, ign) {
 const VEIL_AFTER = 60000;
 let veil = null;
 function stopVeil() { if (veil) { veil.stop(); veil = null; } }
-function startVeil(body, eye) {
+function startVeil(body, eye, unveil) {
   stopVeil();
   let timer = 0;
   const restart = () => { clearTimeout(timer); timer = setTimeout(() => show(true), VEIL_AFTER); };
   const show = covered => {
     body.classList.toggle('veiled', covered);
+    unveil.hidden = !covered;
     eye.hidden = false;
     eye.innerHTML = (covered ? ICONS.eye : ICONS.eyeOff) + '<span>' + (covered ? 'Show' : 'Hide') + '</span>';
     eye.setAttribute('aria-label', covered ? 'Show the file’s contents' : 'Hide the file’s contents');
@@ -1190,11 +1205,12 @@ function startVeil(body, eye) {
   $('#changes').addEventListener('scroll', touched, { passive: true });
   document.addEventListener('visibilitychange', away);
   addEventListener('pagehide', cover);
-  eye.onclick = async () => {
-    if (!body.classList.contains('veiled')) return show(true);
+  const reveal = async () => {
     try { await api('/api/stepup/check'); } catch (e) { toast(e.message, true); return; }
     if (veil && veil.body === body) show(false);
   };
+  eye.onclick = () => body.classList.contains('veiled') ? reveal() : show(true);
+  unveil.querySelector('button').onclick = reveal;
   show(false);
   veil = { body, stop() {
     clearTimeout(timer);
