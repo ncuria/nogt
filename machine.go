@@ -206,11 +206,30 @@ func joinRunningHere() (joinRunning, bool) {
 // supervised nogt exits so its supervisor starts it again with the new code; one started by hand
 // says to restart it. It also holds the lock that tells nogt join this copy is running.
 func (sv *Server) watchJoinFile(ctx context.Context, cfg joinConfig) {
-	if f, err := openLocked(joinLockFile(), false); err == nil { // a second copy just doesn't hold it
-		defer f.Close()
+	// The lock is tried again on every tick until it's held: someone checking it (nogt join, at
+	// the moment this starts) holds it for an instant, and a second copy never gets it.
+	var lock *os.File
+	defer func() {
+		if lock != nil {
+			lock.Close()
+		}
+	}()
+	hold := func() {
+		if lock != nil {
+			return
+		}
+		f, err := openLocked(joinLockFile(), false)
+		if err != nil {
+			return
+		}
 		b, _ := json.Marshal(joinRunning{Pid: os.Getpid(), Supervised: supervised()})
-		_ = writeFileAtomic(joinRunningFile(), b)
+		if err := writeFileAtomic(joinRunningFile(), b); err != nil {
+			f.Close() // without its record, holding it would say nothing true: try again next time
+			return
+		}
+		lock = f
 	}
+	hold()
 	t := time.NewTicker(cmp.Or(sv.joinWatchEvery, 3*time.Second))
 	defer t.Stop()
 	for {
@@ -219,6 +238,7 @@ func (sv *Server) watchJoinFile(ctx context.Context, cfg joinConfig) {
 			return
 		case <-t.C:
 		}
+		hold()
 		now, err := loadJoin()
 		if err != nil || now == cfg {
 			continue
