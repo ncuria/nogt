@@ -4,6 +4,9 @@ All notable changes, newest first. The format follows [Keep a Changelog](https:/
 
 ## Unreleased
 
+### Added
+- **Step-up for sensitive actions.** Removing a machine, adding a machine once the hub has one, and turning this protection off ask for your login token again first, good for 5 minutes. It's on by default, on a new Settings page. The prompt and the login page name the hub, so a password manager keeps each hub's token apart.
+
 ### Changed
 - **Files browses a folder at a time.** A path at the top goes back up; what changed in and below the folder is at the top, and foldable; each folder shows its file count and how many of its files changed. Going back up, or back from a file, returns to where you were.
 - **Find searches the folder you're in** and everything below it (from the top, the whole repository), and an × clears it.
