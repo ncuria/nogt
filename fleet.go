@@ -191,10 +191,13 @@ func (m *remoteMachine) deliver(results []fleet.Result) {
 const joinCodeTTL = 24 * time.Hour
 
 // joinRecord is one machine's entry in join-tokens.json: the sha256 of its join code, and, while
-// no machine has used the code yet, when it stops working (unix seconds).
+// no machine has used the code yet, when it stops working (unix seconds). Joined: a machine has
+// connected under this name before, with an earlier code (so it's set up, and joins again with
+// one command: see rejoinStep).
 type joinRecord struct {
 	Hash    string `json:"hash"`
 	Expires int64  `json:"expires,omitempty"`
+	Joined  bool   `json:"joined,omitempty"`
 }
 
 // valid: the code can still be used: it has been, or it hasn't expired yet.
@@ -320,6 +323,24 @@ func (a *joinAuth) expires(machine string) int64 {
 	return 0
 }
 
+// inUse: machine has connected with the code it has now (which a new code would cut off).
+func (a *joinAuth) inUse(machine string) bool {
+	a.load()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	r, ok := a.records[machine]
+	return ok && r.Expires == 0
+}
+
+// joinedBefore: a machine has connected under this name, with its current code or an earlier one.
+func (a *joinAuth) joinedBefore(machine string) bool {
+	a.load()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	r, ok := a.records[machine]
+	return ok && (r.Expires == 0 || r.Joined)
+}
+
 // has: whether machine's join code still works (removing a machine deletes its entry).
 func (a *joinAuth) has(machine string) bool {
 	a.load()
@@ -375,7 +396,8 @@ func mintJoinToken(machine string) (string, error) {
 				return badRequest{"a machine named " + k + " already exists; use that exact name to give it a new code"}
 			}
 		}
-		m[machine] = joinRecord{Hash: hashToken(tok), Expires: time.Now().Add(joinCodeTTL).Unix()}
+		prev, had := m[machine]
+		m[machine] = joinRecord{Hash: hashToken(tok), Expires: time.Now().Add(joinCodeTTL).Unix(), Joined: had && (prev.Expires == 0 || prev.Joined)}
 		return nil
 	})
 	if err != nil {
@@ -744,8 +766,10 @@ func (sv *Server) joinToken(w http.ResponseWriter, r *http.Request) {
 	// A machine that has joined loses its connection when its code is replaced, until it joins
 	// again with the new one: that's how a machine whose setup was lost comes back, but never by
 	// accident, so the request must say so.
-	rejoin := sv.joins.has(name) && sv.joins.expires(name) == 0
-	if rejoin && !b.Replace {
+	// (A machine whose code was replaced, but hasn't used the new one, is cut off already: no
+	// need to ask again, but it still rejoins with one command.)
+	rejoin := sv.joins.joinedBefore(name)
+	if sv.joins.inUse(name) && !b.Replace {
 		writeJSON(w, 409, map[string]any{"joined": true,
 			"error": name + " has already joined. A new code disconnects it until it joins again with the new code."})
 		return
