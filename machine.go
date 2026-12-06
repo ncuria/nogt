@@ -506,12 +506,17 @@ func joinMain(args []string) {
 	case why != "":
 		fmt.Fprintln(os.Stderr, why) // a warning: the join goes ahead
 	}
+	before, _ := loadJoin()
 	if err := saveJoin(cfg); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	// Already set up here: the nogt that's running takes the new code over; no second copy.
 	if r, ok := joinRunningHere(); ok {
+		if before == cfg {
+			fmt.Printf("already joined to %s with this code: the nogt running here (pid %d) is using it\n", cfg.Hub, r.Pid)
+			return
+		}
 		if r.Supervised {
 			fmt.Printf("saved %s; the nogt already running here (pid %d) restarts with the new code in a few seconds\n", joinFile(), r.Pid)
 		} else {
