@@ -241,14 +241,15 @@ func TestJoinTokenNamesAndRevocation(t *testing.T) {
 	hub := newTestServer(t, "hub", false)
 	defer os.Remove(joinTokensFile())
 	withBuilds(t, "9.9.9", strings.Repeat("e", 64))
-	if code, body, _ := hub.do(t, "POST", "/api/join-token", `{"machine":"hub","platform":"linux-amd64"}`, nil); code != 400 {
+	up := hub.stepUp(t)
+	if code, body, _ := hub.do(t, "POST", "/api/join-token", `{"machine":"hub","platform":"linux-amd64"}`, up); code != 400 {
 		t.Errorf("a machine named after the hub itself: %d %s", code, body)
 	}
-	if code, _, _ := hub.do(t, "POST", "/api/join-token", `{"machine":"laptop","platform":"plan9-386"}`, nil); code != 400 {
+	if code, _, _ := hub.do(t, "POST", "/api/join-token", `{"machine":"laptop","platform":"plan9-386"}`, up); code != 400 {
 		t.Errorf("an unknown platform: %d", code)
 	}
-	code, body, _ := hub.do(t, "POST", "/api/join-token", `{"machine":"laptop","platform":"linux-amd64"}`, nil)
-	if c, b, _ := hub.do(t, "POST", "/api/join-token", `{"machine":"Laptop","platform":"linux-amd64"}`, nil); c != 400 || !strings.Contains(b, "named laptop already exists") {
+	code, body, _ := hub.do(t, "POST", "/api/join-token", `{"machine":"laptop","platform":"linux-amd64"}`, up)
+	if c, b, _ := hub.do(t, "POST", "/api/join-token", `{"machine":"Laptop","platform":"linux-amd64"}`, up); c != 400 || !strings.Contains(b, "named laptop already exists") {
 		t.Errorf("a name differing only in case should be refused: %d %s", c, b)
 	}
 	var jt joinTokenAnswer
@@ -650,7 +651,8 @@ func TestSetupLink(t *testing.T) {
 	hub := newTestServer(t, "hub", false)
 	withBuilds(t, "9.9.9", strings.Repeat("e", 64))
 	os.WriteFile(filepath.Join(distDir(), "manifest.json"), []byte(`{"version":"9.9.9","files":{"nogt-windows-amd64.exe":{"sha256":"`+strings.Repeat("f", 64)+`","size":6}}}`), 0o600)
-	c, body, _ := hub.do(t, "POST", "/api/join-token", `{"machine":"pc","platform":"windows-amd64"}`, nil)
+	up := hub.stepUp(t)
+	c, body, _ := hub.do(t, "POST", "/api/join-token", `{"machine":"pc","platform":"windows-amd64"}`, up)
 	if c != 200 {
 		t.Fatalf("join code: %d %s", c, body)
 	}
@@ -689,7 +691,7 @@ func TestSetupLink(t *testing.T) {
 		t.Errorf("a setup link works once: %d", c)
 	}
 	// Typed without its dash (or with spaces), a code still works.
-	_, body, _ = hub.do(t, "POST", "/api/join-token", `{"machine":"pc","platform":"windows-amd64"}`, nil)
+	_, body, _ = hub.do(t, "POST", "/api/join-token", `{"machine":"pc","platform":"windows-amd64"}`, up)
 	mustJSON(t, body, &jt)
 	typed := strings.ReplaceAll(strings.TrimPrefix(jt.Setup, "/s/"), "-", "")
 	if c, _, _ := hub.do(t, "GET", "/api/setup/"+typed, "", none); c != 200 {
