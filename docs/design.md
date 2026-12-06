@@ -188,14 +188,17 @@ See [SECURITY.md](../SECURITY.md). In short:
 ## 9. Next
 - **Step-up for sensitive actions.** A fresh check that it's you (like GitHub's sudo mode) before an action that exposes or changes something sensitive, so a lost phone, a borrowed one or a glance over the shoulder doesn't get it for free. It isn't protection against the user, who can ask Claude for anything.
   - **How:** a passkey where one can work, and the login token entered again otherwise: always available, and the only way on a hub reached by its IP over plain HTTP, where passkeys can't work (and where the token's cookie already goes with every request, so nothing new is exposed). The token prompt is a proper password form, with a username naming the hub (`nogt @ <host:port>`, so hubs on one server stay apart) and a field marked `current-password`, as is the login page, so a password manager saves and fills it. On a phone, autofill asks for Face ID, a fingerprint or the passcode first. On plain HTTP, browsers mark the form "Not secure", which is true.
-  - **Lasts 5 minutes:** other protected actions in that time don't ask again. **Logging in counts as a step-up,** since it proves the same thing, so the 5 minutes also start at login: right after logging in, you can add your first passkey (or do anything else protected) without being asked again.
+  - **Lasts 5 minutes:** other protected actions in that time don't ask again.
   - **The hub enforces it, not the page:** it refuses a protected request without a step-up in the last 5 minutes. A request it forwards to a machine (opening an ignored file) carries the hub's word that there was one, and the machine serves an ignored path only then.
   - **Attempts are rate-limited and logged,** as logins are: the token prompt is a second place to guess the token.
   - **Protected actions:**
     - opening a git-ignored folder or file in Files, and revealing a blurred view of one (see below);
     - removing a machine;
-    - making a join code, once the hub has at least one other machine: setting up the first one needs no step-up;
+    - making a join code, once the hub has at least one other machine;
     - turning step-up off, and adding or removing a passkey, so a borrowed phone can't simply switch the protection off first.
+  - **Two first-time cases,** both following from what step-up is for (guarding what a borrowed session could misuse):
+    - **the first machine needs none:** on a hub with no other machine, a join code exposes nothing, since a machine that joins gets no view of anything;
+    - **the first passkey needs one, but a recent login counts:** a passkey would pass every later step-up, so even the first needs proof that it's you, and logging in within the last 5 minutes is that proof (for a new user, or one logged in for months who logs in again). A login doesn't count as a step-up for anything else.
   - **On by default,** a setting (see below).
   - **Passkey recovery:** would require getting back in with the token. `nogt url` on the hub prints it.
 - **A settings page:**
