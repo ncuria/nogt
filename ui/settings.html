@@ -21,7 +21,8 @@
   .muted { color: var(--mute); font-size: .88rem; margin: .4rem 0 0; }
   .err { color: var(--red); font-size: .85rem; margin-top: .5rem; }
   /* A switch: a checkbox drawn as a track and a knob. */
-  .switch { appearance: none; flex: none; width: 2.6rem; height: 1.5rem; border-radius: 1rem; background: var(--line); position: relative; cursor: pointer; transition: background .15s; }
+  /* No touch-target minimum (ui.css): the whole row is its label, so a tap anywhere on it toggles it. */
+  .switch { appearance: none; flex: none; width: 2.6rem; height: 1.5rem; min-height: 0; border-radius: 1rem; background: var(--line); position: relative; cursor: pointer; transition: background .15s; }
   .switch::after { content: ''; position: absolute; top: .15rem; left: .15rem; width: 1.2rem; height: 1.2rem; border-radius: 50%; background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: left .15s; }
   .switch:checked { background: var(--green); }
   .switch:checked::after { left: 1.25rem; }
