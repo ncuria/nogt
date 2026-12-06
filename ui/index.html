@@ -113,6 +113,18 @@
   #changes .about a svg { width: 12px; height: 12px; vertical-align: -1px; margin-left: .2rem; }
   #changes .about p { margin: .25rem 0 0; color: var(--mute); }
   #changes .more { padding: .6rem .7rem; color: var(--mute); font-size: .82rem; }
+  #changes .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem; padding: .45rem .5rem; border-bottom: 1px solid var(--line); font-size: .85rem; }
+  #changes .crumbs button { border: 0; background: none; padding: .15rem .3rem; color: var(--blue); border-radius: 6px; }
+  #changes .crumbs .here { font-weight: 600; padding: .15rem .3rem; overflow-wrap: anywhere; }
+  #changes .crumbs svg { width: 13px; height: 13px; color: var(--mute); flex: none; }
+  #changes .sect.toggle { display: flex; align-items: center; gap: .3rem; width: 100%; border: 0; border-radius: 0; background: none; text-align: left; }
+  #changes .sect.toggle svg { width: 13px; height: 13px; }
+  .chg.fitem { align-items: center; }
+  .fitem > svg { width: 16px; height: 16px; flex: none; color: var(--mute); }
+  .fitem.dir > svg { color: var(--blue); }
+  .fitem .fname { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 13px var(--mono); }
+  .fitem .meta { display: flex; gap: .45rem; align-items: baseline; font: 12px var(--mono); color: var(--mute); white-space: nowrap; }
+  .fitem .changed { color: var(--amber-ink); }
   #changes .seg button { padding: .2rem .55rem; font-size: .78rem; }
   pre.src { margin: 0; padding: .4rem 0; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; counter-reset: ln; tab-size: 4; }
   pre.src span { display: block; position: relative; padding: 0 .7rem 0 3.4em; min-height: 1.45em; }
@@ -221,6 +233,10 @@ const ICONS = {
   terminal: SVG('<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>'),   // terminal
   files: SVG('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>'),   // file-text
   external: SVG('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>'),   // external-link
+  folder: SVG('<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'),   // folder
+  file: SVG('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>'),   // file
+  chevronRight: SVG('<path d="m9 18 6-6-6-6"/>'),   // chevron-right
+  chevronDown: SVG('<path d="m6 9 6 6 6-6"/>'),   // chevron-down
   bellOff: SVG('<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742"/><path d="m2 2 20 20"/><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"/>'),   // bell-off
 };
 const LABEL = { needs_approval: 'needs approval', waiting: 'waiting', running: 'running', idle: 'idle', done: 'done', ended: 'ended' };
@@ -731,6 +747,10 @@ window.addEventListener('hashchange', route);
 // What changed (with diffs), every file git tracks or would add, and one file at a time:
 // Markdown formatted, anything else as numbered lines. The server only serves paths git lists.
 let repo = { id: null, files: [], more: 0, changes: [], branch: '', message: '' };
+// The folder Files shows (its path in the repository, '' at the top), where each folder was left
+// (so coming back up, or back from a file, lands there), and whether Changed is open.
+let browse = { dir: '', scroll: {}, changedOpen: true };
+const scrollKey = () => filesQ ? '\0search' : browse.dir;
 const ST = { modified: 'M', added: 'A', deleted: 'D', renamed: 'R', copied: 'C', new: 'N' };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const q = (k, v) => k + '=' + encodeURIComponent(v);
@@ -763,7 +783,7 @@ async function loadChanges(countOnly) {
     [cs, fl] = await Promise.all([api('/api/changes?' + q('id', id)), needList ? api('/api/files?' + q('id', id)) : null]);
   } catch (e) { if (!countOnly && id === current && !diffPath) renderFilesError(e.message); return; }   // a failed refresh never replaces an open file
   if (id !== current) return;
-  if (repo.id !== id) { repo = { id, files: [], more: 0, changes: [], branch: '', message: '' }; filesQ = ''; }
+  if (repo.id !== id) { repo = { id, files: [], more: 0, changes: [], branch: '', message: '' }; filesQ = ''; browse = { dir: '', scroll: {}, changedOpen: true }; }
   repo.changes = cs.repo ? cs.files : []; repo.changesMore = cs.more || 0;
   repo.branch = cs.branch || ''; repo.message = cs.repo ? '' : cs.message;
   if (fl) { repo.files = fl.files || []; repo.more = fl.more || 0; repo.listAt = Date.now(); repo.about = fl; }
@@ -797,32 +817,42 @@ function renderFiles() {
   list.replaceChildren();
   if (repo.message) { list.append(el('div', 'empty', repo.message)); return; }
   const needle = filesQ.toLowerCase();
-  if (!needle) aboutRepo(list);
-  const changed = repo.changes.filter(f => !needle || f.path.toLowerCase().includes(needle));
-  if (changed.length) {
-    list.append(el('div', 'sect', 'Changed · ' + (changed.length + (needle ? 0 : repo.changesMore))));
-    for (const f of changed) {
-      const b = el('button', 'chg');
-      const num = el('span', 'num');
-      // Built as elements: this JSON can come from another machine, so none of it is ever HTML.
-      const added = Number(f.added) | 0, deleted = Number(f.deleted) | 0;
-      if (f.binary) num.append(el('span', 'b', 'binary'));
-      else {
-        if (added) num.append(el('span', 'a', '+' + added));
-        if (added && deleted) num.append(' ');
-        if (deleted) num.append(el('span', 'd', '−' + deleted));
-      }
-      const path = el('span', 'path'); path.innerHTML = pathLabel(f.path, f.from);
-      b.append(el('span', 'st ' + f.status, ST[f.status] || '?'), path, num);
-      b.title = f.status + ': ' + f.path;
-      b.onclick = () => openFile(f.path, f.status === 'deleted' || f.binary ? 'diff' : 'file');
-      list.append(b);
-    }
+  if (needle) return searchResults(list, needle);
+  if (!browse.dir) aboutRepo(list);
+  crumbs(list);
+  changedSection(list);
+  folderListing(list);
+}
+
+// One changed file, with its status letter and line counts; shown is the path to show (shorter in a folder).
+function changeRow(f, shown) {
+  const b = el('button', 'chg');
+  const num = el('span', 'num');
+  // Built as elements: this JSON can come from another machine, so none of it is ever HTML.
+  const added = Number(f.added) | 0, deleted = Number(f.deleted) | 0;
+  if (f.binary) num.append(el('span', 'b', 'binary'));
+  else {
+    if (added) num.append(el('span', 'a', '+' + added));
+    if (added && deleted) num.append(' ');
+    if (deleted) num.append(el('span', 'd', '−' + deleted));
   }
-  // Top-level files first (README and friends), then the rest; up to 200 shown.
-  const all = repo.files.filter(p => !needle || p.toLowerCase().includes(needle))
+  const path = el('span', 'path'); path.innerHTML = pathLabel(shown || f.path, f.from);
+  b.append(el('span', 'st ' + f.status, ST[f.status] || '?'), path, num);
+  b.title = f.status + ': ' + f.path;
+  b.onclick = () => openFile(f.path, f.status === 'deleted' || f.binary ? 'diff' : 'file');
+  return b;
+}
+
+// Search: changed files and files anywhere in the repository whose path matches; up to 200 shown.
+function searchResults(list, needle) {
+  const changed = repo.changes.filter(f => f.path.toLowerCase().includes(needle));
+  if (changed.length) {
+    list.append(el('div', 'sect', 'Changed · ' + changed.length));
+    for (const f of changed) list.append(changeRow(f));
+  }
+  const all = repo.files.filter(p => p.toLowerCase().includes(needle))
     .sort((a, b) => (a.includes('/') - b.includes('/')) || (a < b ? -1 : a > b ? 1 : 0));
-  list.append(el('div', 'sect', (needle ? 'Matching files · ' : 'All files · ') + (all.length + (needle ? 0 : repo.more))));
+  list.append(el('div', 'sect', 'Matching files · ' + all.length));
   for (const p of all.slice(0, 200)) {
     const b = el('button', 'chg');
     const path = el('span', 'path'); path.innerHTML = pathLabel(p);
@@ -832,6 +862,93 @@ function renderFiles() {
   }
   if (all.length > 200) list.append(el('div', 'more', (all.length - 200) + ' more: type to narrow it down'));
   if (!all.length && !changed.length) list.append(el('div', 'empty', 'Nothing matches.'));
+}
+
+// Go to a folder: going down opens it at its top; going back up returns to where it was left.
+function goDir(dir) {
+  const box = $('#changes');
+  browse.scroll[scrollKey()] = box.scrollTop;
+  const up = !dir || browse.dir.startsWith(dir + '/');
+  browse.dir = dir;
+  renderFiles();
+  box.scrollTop = up ? (browse.scroll[dir] || 0) : 0;
+}
+
+// The path to the folder shown: the repository, then each folder, each one a way back up.
+function crumbs(list) {
+  if (!browse.dir) return;
+  const nav = el('nav', 'crumbs'); nav.setAttribute('aria-label', 'Folder');
+  const top = el('button', null, (repo.about && repo.about.name) || 'Files');
+  top.onclick = () => goDir('');
+  nav.append(top);
+  const parts = browse.dir.split('/');
+  parts.forEach((name, i) => {
+    nav.insertAdjacentHTML('beforeend', ICONS.chevronRight);
+    if (i === parts.length - 1) { const here = el('span', 'here', name); here.setAttribute('aria-current', 'page'); nav.append(here); return; }
+    const b = el('button', null, name);
+    const to = parts.slice(0, i + 1).join('/');
+    b.onclick = () => goDir(to);
+    nav.append(b);
+  });
+  list.append(nav);
+}
+
+// What changed in and below the folder shown (everything at the top), open or folded away.
+function changedSection(list) {
+  const pre = browse.dir ? browse.dir + '/' : '';
+  const under = repo.changes.filter(f => f.path.startsWith(pre));
+  if (!under.length) return;
+  const t = el('button', 'sect toggle');
+  t.setAttribute('aria-expanded', browse.changedOpen);
+  t.insertAdjacentHTML('beforeend', browse.changedOpen ? ICONS.chevronDown : ICONS.chevronRight);
+  t.append('Changed · ' + (under.length + (pre ? 0 : repo.changesMore)));
+  t.onclick = () => { browse.changedOpen = !browse.changedOpen; renderFiles(); };
+  list.append(t);
+  if (browse.changedOpen) for (const f of under) list.append(changeRow(f, f.path.slice(pre.length)));
+}
+
+// The folder shown: its folders (with how many files each holds, and how many changed), then its files.
+function folderListing(list) {
+  const pre = browse.dir ? browse.dir + '/' : '';
+  const dirs = new Map(), files = [];
+  for (const p of repo.files) {
+    if (!p.startsWith(pre)) continue;
+    const rest = p.slice(pre.length), cut = rest.indexOf('/');
+    if (cut < 0) files.push(rest);
+    else { const d = rest.slice(0, cut); dirs.set(d, (dirs.get(d) || 0) + 1); }
+  }
+  if (browse.dir && !dirs.size && !files.length) { browse.dir = browse.dir.includes('/') ? browse.dir.slice(0, browse.dir.lastIndexOf('/')) : ''; return renderFiles(); }   // gone since: show its parent
+  const byPath = new Map(repo.changes.map(f => [f.path, f]));
+  const order = (a, b) => a.localeCompare(b, undefined, { numeric: true });   // file2 before file10, as Finder sorts
+  if (dirs.size || files.length) list.append(el('div', 'sect', browse.dir ? 'In this folder' : 'All files'));
+  for (const d of [...dirs.keys()].sort(order)) {
+    const b = el('button', 'chg fitem dir');
+    b.insertAdjacentHTML('beforeend', ICONS.folder);
+    const meta = el('span', 'meta');
+    const n = repo.changes.filter(f => f.path.startsWith(pre + d + '/')).length;
+    if (n) meta.append(el('span', 'changed', '● ' + n));
+    meta.append(dirs.get(d) + (dirs.get(d) === 1 ? ' file' : ' files'));
+    b.append(el('span', 'fname', d), meta);
+    b.setAttribute('aria-label', d + ', folder, ' + dirs.get(d) + ' files' + (n ? ', ' + n + ' changed' : ''));
+    b.onclick = () => goDir(pre + d);
+    list.append(b);
+  }
+  for (const name of files.sort(order)) {
+    const path = pre + name, f = byPath.get(path);
+    const b = el('button', 'chg fitem');
+    b.insertAdjacentHTML('beforeend', ICONS.file);
+    const meta = el('span', 'meta');
+    if (f) {
+      meta.append(el('span', 'st ' + f.status, ST[f.status] || '?'));
+      const added = Number(f.added) | 0, deleted = Number(f.deleted) | 0;
+      if (added) meta.append(el('span', 'a', '+' + added));
+      if (deleted) meta.append(el('span', 'd', '−' + deleted));
+    }
+    b.append(el('span', 'fname', name), meta);
+    b.onclick = () => openFile(path, f && (f.status === 'deleted' || f.binary) ? 'diff' : 'file');
+    list.append(b);
+  }
+  if (!browse.dir && repo.more) list.append(el('div', 'more', 'The list holds the first ' + repo.files.length + ' files; ' + repo.more + ' more aren’t listed.'));
 }
 
 // The repo's name, its web link and the README's opening line, when the machine found them.
@@ -853,13 +970,15 @@ function aboutRepo(list) {
 // One file: "file" (its contents) or "diff" (what changed since the last commit). Each opening
 // has a number (opening), so a slow answer to an earlier one (File, then Changes, quickly) is dropped.
 async function openFile(path, mode) {
+  if (diffPath === null) browse.scroll[scrollKey()] = $('#changes').scrollTop;   // from a list: remember where
   diffPath = path;
   const mine = ++opening, id = current, still = () => mine === opening && id === current;
   const box = $('#changes'); box.replaceChildren(); box.scrollTop = 0;
   const change = repo.changes.find(f => f.path === path);
   const head = el('div', 'head');
-  const back = el('button', null, '← Files');
-  back.onclick = () => { opening++; diffPath = null; renderFiles(); loadChanges(); };   // a file still loading is dropped
+  const from = filesQ ? 'Search' : browse.dir ? browse.dir.slice(browse.dir.lastIndexOf('/') + 1) : 'Files';
+  const back = el('button', null, '← ' + from);
+  back.onclick = () => { opening++; diffPath = null; renderFiles(); box.scrollTop = browse.scroll[scrollKey()] || 0; loadChanges(); };   // a file still loading is dropped
   head.append(back, el('span', 'grow', path));
   if (change && change.status !== 'deleted' && !change.binary) {
     const seg = el('div', 'seg');
