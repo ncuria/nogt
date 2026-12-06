@@ -38,6 +38,7 @@
                   border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .form { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0; }
+  #made { margin: .4rem 0; } #made p { margin: 0 0 .4rem; }
   table { border-collapse: collapse; width: 100%; }
   td { padding: .3rem .6rem .3rem 0; vertical-align: top; border-bottom: 1px solid var(--line); }
   td code { word-break: break-all; color: var(--mute); }
@@ -57,7 +58,7 @@ logged in (your phone, say): the new machine never opens this page and never log
 download nogt with a one-time link, check it, and join.</p>
 <ol class="steps">
 <li><b>Name the new machine and choose its platform.</b>
-<div class="form">
+<div class="form" id="addForm">
 <label class="sr" for="m">Machine name</label><input id="m" placeholder="machine name, e.g. office-pc" pattern="[A-Za-z0-9._-]{1,48}">
 <label class="sr" for="plat">Platform</label><select id="plat">
 <option value="">Platform…</option>
@@ -68,7 +69,9 @@ download nogt with a one-time link, check it, and join.</p>
 </select>
 <button id="go" class="primary">Create join code</button>
 </div>
-<p class="muted">The join code lets that one machine connect as itself, nothing more. A new code for the same name replaces the old one.</p></li>
+<div id="made" hidden><p id="madeFor"></p><button id="again" type="button">Add another machine</button></div>
+<div id="goErr" class="err" role="alert"></div>
+<p class="muted" id="addNote">The join code lets that one machine connect as itself, nothing more. A new code for the same name replaces the old one.</p></li>
 <li><b>On the new machine, run these commands</b>, with Claude Code already running there (in Terminal.app on a Mac; in PowerShell
 or Windows Terminal on Windows), so you can see it work. Get them there however suits you: a note, a message to yourself.
 <div id="out" class="muted">The commands appear here once you’ve created the code.</div></li>
@@ -108,10 +111,13 @@ async function builds() {
 }
 
 // busy: shows a button is working, and keeps a second tap from sending twice.
+// busy: a button greyed out, with a label saying what it's doing, while fn runs. It keeps its
+// width, so a shorter label doesn't let the row reflow.
 async function busy(b, label, fn) {
   const was = b.textContent;
+  b.style.minWidth = b.offsetWidth + 'px';
   b.disabled = true; b.textContent = label;
-  try { await fn(); } finally { b.disabled = false; b.textContent = was; }
+  try { await fn(); } finally { b.disabled = false; b.textContent = was; b.style.minWidth = ''; }
 }
 
 async function startUpdate(m, b, act) {
@@ -206,12 +212,25 @@ function render(list) {
   return updating;
 }
 
+// Once a code is made, step 1 shows what it's for instead of the form, so it isn't made twice by
+// mistake; "Add another machine" clears it all for the next.
+const outIntro = $('#out').textContent;
+function addReset() {
+  $('#m').value = ''; $('#plat').value = ''; $('#goErr').textContent = '';
+  $('#addForm').hidden = $('#addNote').hidden = false; $('#made').hidden = true;
+  $('#out').className = 'muted'; $('#out').textContent = outIntro;
+  $('#m').focus();
+}
+$('#again').onclick = addReset;
 $('#go').onclick = () => busy($('#go'), 'Creating…', async () => {
   const m = $('#m').value.trim(), plat = $('#plat').value, out = $('#out');
-  if (!plat) { out.className = 'err'; out.textContent = 'Choose the platform first.'; return; }
+  $('#goErr').textContent = '';
+  if (!plat) { $('#goErr').textContent = 'Choose the platform first.'; return; }
   let j;
   try { j = await api('/api/join-token', { machine: m, platform: plat }); }
-  catch (e) { out.className = 'err'; out.textContent = e.message; return; }
+  catch (e) { $('#goErr').textContent = e.message; return; }
+  $('#madeFor').replaceChildren('Join code made for ', el('b', null, m), ', ' + $('#plat').selectedOptions[0].textContent + '.');
+  $('#addForm').hidden = $('#addNote').hidden = true; $('#made').hidden = false;
   out.className = '';
   const mins = Math.round(j.expires_in / 60), setup = location.origin + j.setup;
   const easy = el('div', 'card');
