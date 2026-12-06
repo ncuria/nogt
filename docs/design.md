@@ -153,10 +153,12 @@ See [SECURITY.md](../SECURITY.md). In short:
 - **Join codes** are machine-scoped and stored hashed. Machines talk to the hub over TLS only, checked by the hub's pin or certificate.
 - **Downloads** use one-time links, and builds are pinned by SHA-256.
 - **Step-up** (`stepup.go`, like GitHub's sudo mode): a fresh check that it's you before a sensitive action, against a lost or borrowed phone or a glance over the shoulder, not against the user, who can ask Claude for anything.
-  - **Protected:** removing a machine; making a join code once the hub has another machine (on a hub with none, a join code exposes nothing, so setting up the first needs none); turning step-up off.
-  - **How:** the login token entered again (`POST /api/stepup`), in a password form whose username names the hub (`nogt @ <host:port>`), as the login page's does, so a password manager fills it. Attempts share the login's rate limit, and are logged.
-  - **Checked by the hub, not the page:** a step-up is a cookie (HttpOnly, SameSite=Strict) holding its expiry, 5 minutes on, and a signature with a key derived from the web token, so a new token ends every step-up. The hub checks it on each protected request, and answers 403 `step_up` without one; the page then asks and sends the request again.
-  - **A setting,** on by default, kept on the hub (`settings.json`, beside the token), on the Settings page. Turning it off needs a step-up; turning it on doesn't. Logging in isn't a step-up.
+  - **Protected:** removing a machine; making a join code once the hub has another machine; adding or removing a passkey; turning step-up off.
+  - **How:** a passkey (`POST /api/stepup/passkey`), or the login token entered again (`POST /api/stepup`), in a password form whose username names the hub (`nogt @ <host:port>`), as the login page's does, so a password manager fills it. Attempts share the login's rate limit, and are logged.
+  - **Checked by the hub, not the page:** a step-up is a cookie (HttpOnly, SameSite=Strict) holding its expiry, 5 minutes on, and a signature with a key derived from the web token, so a new token ends every step-up. The hub checks it on each protected request, and answers 403 `step_up` (saying whether it has passkeys) without one; the page then asks and sends the request again.
+  - **Two first-time cases,** following from what step-up guards (what a borrowed session could misuse): the first machine needs none, since on a hub with no other machine a join code exposes nothing; and the first passkey is exempt within 5 minutes of logging in, since a passkey would pass every later step-up and needs proof that it's you, which a fresh login is. For that, login sets a second cookie (`nogt_in`), its time signed like a step-up. Logging in isn't a step-up: it exempts nothing else.
+  - **A setting,** on by default, kept on the hub (`settings.json`, beside the token), on the Settings page. Turning it off needs a step-up; turning it on doesn't.
+- **Passkeys** (`passkeys.go`, `webauthn.go`, `cbor.go`): WebAuthn, verified by nogt with Go's own crypto and a small CBOR reader, no added dependencies. They log in (`/login/passkey`) and confirm a step-up, and are added and removed on the Settings page; the hub keeps their public keys in `passkeys.json`. Registration asks for discoverable passkeys (so logging in needs no username) and no attestation. Each use answers a one-time challenge (2 minutes, one purpose), and the hub checks the client data's type, challenge and origin, the authenticator data's RP ID hash (the host the page was reached by) and user-present flag, the signature (ES256, EdDSA or RS256; an EC key must be on its curve), and that the counter, where kept, only goes up. They need a secure page with a domain name, so the page offers them only there; the token always works, and is the way back in after losing a passkey (`nogt url` on the hub prints it).
 
 ## 8. Evidence log (measured, 2026-11 and 2026-12)
 - **Typing into a Terminal.app tab on macOS:** the goal was to reach one specific tab, without taking focus, while the screen is locked. Each method was tried against a stand-in program that logged every byte it received, and the chosen one against real Claude Code sessions.
@@ -191,14 +193,7 @@ See [SECURITY.md](../SECURITY.md). In short:
 - **The hub in a container** works behind nginx/Proxy Manager with `--behind-proxy`. It needs a read timeout above the 25 s long-poll; 60–90 s works.
 
 ## 9. Next
-- **Step-up: what's left** (the rest is built: see §7):
-  - **Passkeys as a way to confirm,** where one can work, beside the token, which always works and is the only way on a hub reached by its IP over plain HTTP. On a phone, the token's autofill already asks for Face ID or the passcode first.
-  - **More protected actions:** opening git-ignored files (below), and adding or removing a passkey.
-  - **The first passkey is exempt for 5 minutes after logging in:** adding a passkey is protected, because a passkey would pass every later step-up; the one exception is adding the first, within 5 minutes of logging in (a new user, or one who logs in again to set one up). Logging in isn't a step-up: it exempts nothing else.
-  - **Vouching to machines:** a request the hub forwards to a machine (opening an ignored file) carries the hub's word that there was a step-up, and the machine serves an ignored path only then.
-  - **Passkey recovery** would require getting back in with the token. `nogt url` on the hub prints it.
-- **Settings page: passkeys,** beside the step-up switch: register one, see them, remove one. Like the settings, they're stored on the hub.
-- **Passkeys,** for logging in and for step-up. They need a secure page with a domain name. The login token always works too: it's the fallback and the recovery.
+- **Step-up: vouching to machines.** A request the hub forwards to a machine (opening a git-ignored file, below) will carry the hub's word that there was a step-up, and the machine serves an ignored path only then.
 - **Files: what git ignores.** Files lists only what git does for the session's folder (tracked files, and new files git doesn't ignore), so files Claude writes outside git, such as notes or a plan, can't be read from the phone.
   - **"Show ignored,"** off by default, lists ignored folders and files too, limited to the session's folder; a folder without git is listed the same way.
   - **Opening one needs a step-up.** Credential files (`.env*`, `*.pem`, `*.key`, `id_*`, …) aren't hidden: they're as reachable as anything else ignored, behind the same step-up.

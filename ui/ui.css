@@ -56,3 +56,4 @@ dialog.stepup input[type=password] { width: 100%; padding: .5rem .6rem; border: 
 dialog.stepup .err { color: var(--red); font-size: .85rem; min-height: 1.2em; margin: .35rem 0; }
 dialog.stepup .row { display: flex; justify-content: flex-end; gap: .5rem; }
 dialog.stepup .go { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+dialog.stepup .key { width: 100%; padding: .6rem; margin: .2rem 0 .6rem; background: var(--fg); color: var(--bg); border-color: var(--fg); }

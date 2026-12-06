@@ -216,6 +216,8 @@ var iconRe = regexp.MustCompile(`^[a-z0-9-]+\.png$`)
 type Server struct {
 	s           *Sessions
 	settings    *settingsStore // the Settings page's options (settings.go)
+	passkeys    *passkeyStore  // registered passkeys (passkeys.go)
+	challenges  challengeStore // one-time passkey challenges
 	joins       joinAuth
 	stopping    chan struct{} // closed on shutdown: open long-polls answer at once
 	dl          dlTokens      // one-time download links for updates
@@ -241,7 +243,7 @@ func newServer(s *Sessions, token string, behindProxy bool) *Server {
 	if err != nil {
 		panic(err) // the UI is compiled in: this can't happen
 	}
-	sv := &Server{s: s, token: token, behindProxy: behindProxy, ui: ui, stopping: make(chan struct{}), push: loadPushStore(), settings: loadSettings()}
+	sv := &Server{s: s, token: token, behindProxy: behindProxy, ui: ui, stopping: make(chan struct{}), push: loadPushStore(), settings: loadSettings(), passkeys: loadPasskeys()}
 	s.joined, s.joinedNames, s.joinExpires = sv.joins.has, sv.joins.names, sv.joins.expires
 	sv.handler = sv.routes()
 	return sv
@@ -294,6 +296,8 @@ func (sv *Server) routes() http.Handler {
 	m.HandleFunc("GET /s/{code}", sv.setupPage)          // a new machine's setup link: no cookie, single use
 	m.HandleFunc("GET /api/setup/{code}", sv.setupSteps) // what that page shows
 	m.HandleFunc("POST /login", sv.login)
+	m.Handle("POST /login/passkey/begin", sv.crossChecked(sv.passkeyLoginBegin)) // no login yet: these log you in
+	m.Handle("POST /login/passkey", sv.crossChecked(sv.passkeyLogin))
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { // for nogt run's health check
 		_, _ = io.WriteString(w, "ok")
 	})
@@ -315,6 +319,12 @@ func (sv *Server) routes() http.Handler {
 	m.Handle("GET /api/push/key", sv.api(sv.pushKey))
 
 	m.Handle("POST /api/stepup", sv.write(sv.stepUp))
+	m.Handle("POST /api/stepup/passkey/begin", sv.write(sv.stepUpPasskeyBegin))
+	m.Handle("POST /api/stepup/passkey", sv.write(sv.stepUpPasskey))
+	m.Handle("GET /api/passkeys", sv.api(sv.passkeyList))
+	m.Handle("POST /api/passkeys/begin", sv.write(sv.passkeyBegin))
+	m.Handle("POST /api/passkeys/add", sv.write(sv.passkeyAdd))
+	m.Handle("POST /api/passkeys/remove", sv.write(sv.passkeyRemove))
 	m.Handle("GET /api/settings", sv.api(sv.settingsGet))
 	m.Handle("POST /api/settings", sv.write(sv.settingsSet))
 	m.Handle("POST /api/send", sv.write(sv.input))
@@ -368,6 +378,22 @@ func (sv *Server) api(h http.HandlerFunc) http.Handler {
 // cookie is SameSite, and a request must also come from this origin and carry JSON.
 func (sv *Server) write(h http.HandlerFunc) http.Handler {
 	return sv.api(func(w http.ResponseWriter, r *http.Request) {
+		if err := crossOrigin.Check(r); err != nil {
+			writeJSON(w, 403, map[string]string{"error": "cross-origin"})
+			return
+		}
+		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+			writeJSON(w, 415, map[string]string{"error": "json only"})
+			return
+		}
+		h(w, r)
+	})
+}
+
+// crossChecked: a request that needs no login yet (logging in with a passkey) but, like a write,
+// must come from this origin and carry JSON.
+func (sv *Server) crossChecked(h http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := crossOrigin.Check(r); err != nil {
 			writeJSON(w, 403, map[string]string{"error": "cross-origin"})
 			return
@@ -443,9 +469,16 @@ func (sv *Server) loginOK(w http.ResponseWriter, r *http.Request, next string) {
 	if !safeNext.MatchString(next) || strings.HasPrefix(next, "//") {
 		next = "/"
 	}
+	sv.setLoginCookies(w, r)
+	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+// setLoginCookies logs this browser in: the login cookie, and when it logged in (for the first
+// passkey's exemption: see passkeys.go).
+func (sv *Server) setLoginCookies(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: "nogt", Value: sv.token, Path: "/", MaxAge: 365 * 86400,
 		HttpOnly: true, Secure: sv.overTLS(r), SameSite: http.SameSiteLaxMode})
-	http.Redirect(w, r, next, http.StatusSeeOther)
+	sv.setLoginStamp(w, r)
 }
 
 // clientIP: the address a request came from. Behind a proxy that's the last X-Forwarded-For
@@ -512,7 +545,7 @@ func (sv *Server) loginPage(w http.ResponseWriter, r *http.Request, next, errMsg
 	// The username names the hub, so a password manager keeps each hub's token apart (and the
 	// step-up prompt, which uses the same name, finds it).
 	page := strings.NewReplacer("{next}", html.EscapeString(next), "{error}", html.EscapeString(errMsg),
-		"{user}", html.EscapeString(hubAccount(r))).Replace(string(b))
+		"{user}", html.EscapeString(hubAccount(r)), "{passkeys}", map[bool]string{true: "yes", false: ""}[sv.passkeys.count() > 0]).Replace(string(b))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	setCSP(w.Header(), page)

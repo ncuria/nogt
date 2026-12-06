@@ -29,11 +29,29 @@
 <button class="primary">Log in</button>
 <div class="e" role="alert">{error}</div>
 </form>
+<div id="pkBox" data-passkeys="{passkeys}" hidden>
+<button type="button" id="pkLogin">Log in with a passkey</button>
+<div class="e" id="pkErr" role="alert"></div>
+</div>
 </main>
+<script src="/ui.js"></script>
 <script>
 // A link to one session (from a notification, say) carries it after the #, which never reaches
 // the server: add it, so you land on that session once logged in.
 if (/^#\/[\w.:%@-]+$/.test(location.hash)) document.getElementById('next').value += location.hash;
+// A passkey, where the hub has any and they work on this page.
+if (document.getElementById('pkBox').dataset.passkeys && passkeysHere()) {
+  document.getElementById('pkBox').hidden = false;
+  document.getElementById('pkLogin').onclick = async () => {
+    try {
+      await usePasskey('/login/passkey/begin', '/login/passkey');
+      // Only somewhere on this hub, by the same rule as the server's for the token (safeNext in web.go).
+      const next = document.getElementById('next').value;
+      location.href = /^\/[\w\/.-]*(#\/[\w.:%@-]*)?$/.test(next) && !next.startsWith('//') ? next : '/';
+    }
+    catch (e) { document.getElementById('pkErr').textContent = passkeyError(e); }
+  };
+}
 </script>
 </body>
 </html>
