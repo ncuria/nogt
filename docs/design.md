@@ -188,22 +188,28 @@ See [SECURITY.md](../SECURITY.md). In short:
 ## 9. Next
 - **Step-up for sensitive actions.** A fresh check that it's you (like GitHub's sudo mode) before an action that exposes or changes something sensitive, so a lost phone, a borrowed one or a glance over the shoulder doesn't get it for free. It isn't protection against the user, who can ask Claude for anything.
   - **How:** a passkey where one can work, and the login token entered again otherwise: always available, and the only way on a hub reached by its IP over plain HTTP, where passkeys can't work (and where the token's cookie already goes with every request, so nothing new is exposed). The token prompt is a proper password form, with a username naming the hub (`nogt @ <host:port>`, so hubs on one server stay apart) and a field marked `current-password`, as is the login page, so a password manager saves and fills it. On a phone, autofill asks for Face ID, a fingerprint or the passcode first. On plain HTTP, browsers mark the form "Not secure", which is true.
-  - **Lasts 5 minutes:** other protected actions in that time don't ask again.
+  - **Lasts 5 minutes:** other protected actions in that time don't ask again. **Logging in counts as a step-up,** since it proves the same thing, so the 5 minutes also start at login: right after logging in, you can add your first passkey (or do anything else protected) without being asked again.
+  - **The hub enforces it, not the page:** it refuses a protected request without a step-up in the last 5 minutes. A request it forwards to a machine (opening an ignored file) carries the hub's word that there was one, and the machine serves an ignored path only then.
+  - **Attempts are rate-limited and logged,** as logins are: the token prompt is a second place to guess the token.
   - **Protected actions:**
     - opening a git-ignored folder or file in Files, and revealing a blurred view of one (see below);
     - removing a machine;
-    - making a join code, once the hub has at least one other machine: setting up the first one needs no step-up.
+    - making a join code, once the hub has at least one other machine: setting up the first one needs no step-up;
+    - turning step-up off, and adding or removing a passkey, so a borrowed phone can't simply switch the protection off first.
   - **On by default,** a setting (see below).
   - **Passkey recovery:** would require getting back in with the token. `nogt url` on the hub prints it.
 - **A settings page:**
   - step-up on or off;
   - passkeys: register one, see them, remove one;
   - (and a home for later options).
+
+  Settings and passkeys are stored on the hub, beside the login token (a hub has one user), not in each browser.
 - **Passkeys,** for logging in and for step-up. They need a secure page with a domain name. The login token always works too: it's the fallback and the recovery.
 - **Files: what git ignores.** Files lists only what git does for the session's folder (tracked files, and new files git doesn't ignore), so files Claude writes outside git, such as notes or a plan, can't be read from the phone.
   - **"Show ignored,"** off by default, lists ignored folders and files too, limited to the session's folder; a folder without git is listed the same way.
   - **Opening one needs a step-up.** Credential files (`.env*`, `*.pem`, `*.key`, `id_*`, …) aren't hidden: they're as reachable as anything else ignored, behind the same step-up.
-  - **A view showing ignored content blurs after a minute without interaction,** with an eye button to reveal it. The eye is a protected action: within a step-up's 5 minutes it reveals at once (one extra tap); after that, it asks again.
+  - **A view showing ignored content blurs after a minute without interaction, and at once when the page goes to the background** (a phone's app switcher keeps a snapshot of the page as you leave it). An eye button reveals it. The eye is a protected action: within a step-up's 5 minutes it reveals at once (one extra tap); after that, it asks again.
+  - **Search follows the same rule:** Find lists ignored files only while "Show ignored" is on, and opening one from the results needs a step-up too.
   - **Listing:** Files already browses a folder at a time, but builds every folder from one list of the whole repository (up to 5,000 paths), which stays cheap only because git leaves out what it ignores: a single `node_modules` can hold tens of thousands of files. Ignored folders are listed on demand instead: collapsed until opened, and opening one reads only that folder.
   - **Logged:** every file opened is logged, as file views are now.
 - **A Conversation view, read from Claude Code's transcript.** The terminal holds only part of a conversation: Claude redraws its screen in place, and a resumed session (`claude --resume`) shows a recap, not the earlier exchange. So scrolling back in the screen view soon reaches the shell's own history. Each session's transcript (`~/.claude/projects/<folder>/<session-id>.jsonl`, whose path the hooks receive) has all of it. The view would be read-only, with your messages, Claude's replies, tool calls in brief, and search; scrolling back past the screen would continue there. To keep in mind:
