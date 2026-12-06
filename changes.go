@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -445,6 +446,13 @@ type fileList struct {
 	Name    string   `json:"name,omitempty"`   // the repo folder's name
 	Remote  string   `json:"remote,omitempty"` // a web link for the origin remote, when it has one
 	About   string   `json:"about,omitempty"`  // the README's opening line
+
+	// With "Show ignored" (filesIgnored): what git ignores under the session's folder, files and
+	// whole folders (ending in "/", not looked into: see ignoredDir), and how many more weren't
+	// listed. Plain: the folder has no git, so all of it is listed this way.
+	Ignored     []string `json:"ignored,omitempty"`
+	IgnoredMore int      `json:"ignored_more,omitempty"`
+	Plain       bool     `json:"plain,omitempty"`
 }
 
 // gitFiles lists every file git tracks or would add (untracked but not ignored), sorted.
@@ -509,6 +517,12 @@ func gitFile(dir, path string) (fileView, error) {
 	if path == "" || i == len(fl.Files) || fl.Files[i] != path {
 		return fileView{}, badRequest{"not a file in this session’s repository: " + path}
 	}
+	return viewFile(root, path)
+}
+
+// viewFile reads one file under root for the Files view: a symbolic link isn't followed, a
+// binary file isn't sent, and a long one is cut at maxFileBytes.
+func viewFile(root, path string) (fileView, error) {
 	fv := fileView{Path: path}
 	r, err := os.OpenRoot(root)
 	if err != nil {
@@ -666,4 +680,189 @@ func (s *Sessions) localCwd(local string) string {
 	s.localMu.Lock()
 	defer s.localMu.Unlock()
 	return s.cwds[local]
+}
+
+// ---- what git ignores ("Show ignored") ----
+
+// What git ignores is listed only on request, and opening one of its files needs a step-up (see
+// repo in web.go). Folders it ignores whole come back as one entry each, so a node_modules costs
+// one line; opening one reads that folder alone (ignoredDir).
+
+const maxDirEntries = 2000
+
+// ignoredRoot: the folder the Files view starts from (the repository's top, or the session's
+// folder when it has no git), and the session's folder within it ("" at the top, else "sub/"),
+// which bounds what's listed as ignored.
+func ignoredRoot(dir string) (root, prefix string, plain bool, err error) {
+	if !haveGit() {
+		return dir, "", true, nil
+	}
+	top, err := git(dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return dir, "", true, nil // no git here: the folder itself, all of it
+	}
+	pre, err := git(dir, "rev-parse", "--show-prefix")
+	if err != nil {
+		return "", "", false, err
+	}
+	return strings.TrimSpace(string(top)), strings.TrimSpace(string(pre)), false, nil
+}
+
+// filesIgnored adds what git ignores under the session's folder to fl (or, without git, that
+// folder's own entries, all of them listed this way). It returns the root.
+func filesIgnored(dir string, fl *fileList) (string, error) {
+	root, prefix, plain, err := ignoredRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	var list []string
+	if plain {
+		fl.Plain, fl.Message, fl.Name = true, "", filepath.Base(root)
+		list, err = readDirEntries(root, "")
+	} else {
+		list, err = gitIgnored(root, prefix)
+	}
+	if err != nil {
+		return root, err
+	}
+	if len(list) > maxFiles {
+		fl.IgnoredMore, list = len(list)-maxFiles, list[:maxFiles]
+	}
+	fl.Ignored = list
+	return root, nil
+}
+
+// gitIgnored: what git ignores under prefix, from root: files, and folders ignored whole (with a
+// trailing "/"), sorted.
+func gitIgnored(root, prefix string) ([]string, error) {
+	spec := prefix
+	if spec == "" {
+		spec = "."
+	}
+	out, err := git(root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--", spec)
+	if err != nil {
+		return nil, err
+	}
+	list := []string{}
+	for _, p := range strings.Split(string(out), "\x00") {
+		if p != "" {
+			list = append(list, p)
+		}
+	}
+	sort.Strings(list)
+	return list, nil
+}
+
+// readDirEntries lists one folder (dir: "" or "a/b/") under root: paths from root, folders with
+// a trailing "/", sorted; at most maxDirEntries+1, so the caller can tell there were more.
+func readDirEntries(root, dir string) ([]string, error) {
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	name := "."
+	if dir != "" {
+		name = filepath.FromSlash(strings.TrimSuffix(dir, "/"))
+	}
+	f, err := r.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	ents, err := f.ReadDir(maxDirEntries + 1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	list := make([]string, 0, len(ents))
+	for _, e := range ents {
+		if e.Name() == ".git" && dir == "" {
+			continue
+		}
+		p := dir + e.Name()
+		if e.IsDir() { // a link to a folder isn't one here: it's shown, not followed
+			p += "/"
+		}
+		list = append(list, p)
+	}
+	sort.Strings(list)
+	return list, nil
+}
+
+// cleanRel: a path from the root as the page sends it, if it stays inside: no "..", not absolute.
+func cleanRel(p string) (string, bool) {
+	dirSlash := strings.HasSuffix(p, "/")
+	q := strings.TrimSuffix(p, "/")
+	if q == "" || !filepath.IsLocal(filepath.FromSlash(q)) || path.Clean(q) != q || strings.Contains(q, "\\") {
+		return "", false
+	}
+	if dirSlash {
+		q += "/"
+	}
+	return q, true
+}
+
+// ignoredAllowed: p is something "Show ignored" lists, or lies in a folder it lists (its root and
+// whether that's a folder without git, where everything is). Checked against a fresh list, so
+// nothing the page sends widens it.
+func ignoredAllowed(dir, p string) (root string, err error) {
+	q, ok := cleanRel(p)
+	if !ok || q != p {
+		return "", badRequest{"not a path in this session’s folder: " + p}
+	}
+	root, prefix, plain, err := ignoredRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	if plain {
+		return root, nil
+	}
+	list, err := gitIgnored(root, prefix)
+	if err != nil {
+		return "", err
+	}
+	for _, e := range list {
+		if p == e || (strings.HasSuffix(e, "/") && strings.HasPrefix(p, e)) {
+			return root, nil
+		}
+	}
+	return "", badRequest{"not something git ignores in this session’s folder: " + p}
+}
+
+type dirList struct {
+	Path    string   `json:"path"`
+	Entries []string `json:"entries"`
+	More    bool     `json:"more,omitempty"` // more than maxDirEntries: the rest aren't listed
+}
+
+// ignoredDir lists one folder that "Show ignored" reaches (dir ends in "/").
+func ignoredDir(cwd, dir string) (dirList, error) {
+	if !strings.HasSuffix(dir, "/") {
+		return dirList{}, badRequest{"not a folder: " + dir}
+	}
+	root, err := ignoredAllowed(cwd, dir)
+	if err != nil {
+		return dirList{}, err
+	}
+	list, err := readDirEntries(root, dir)
+	if err != nil {
+		return dirList{}, err
+	}
+	dl := dirList{Path: dir, Entries: list}
+	if len(list) > maxDirEntries {
+		dl.Entries, dl.More = list[:maxDirEntries], true
+	}
+	return dl, nil
+}
+
+// ignoredFile: one file that "Show ignored" reaches, read as Files reads any file.
+func ignoredFile(cwd, p string) (fileView, error) {
+	if strings.HasSuffix(p, "/") {
+		return fileView{}, badRequest{"a folder, not a file: " + p}
+	}
+	root, err := ignoredAllowed(cwd, p)
+	if err != nil {
+		return fileView{}, err
+	}
+	return viewFile(root, p)
 }
