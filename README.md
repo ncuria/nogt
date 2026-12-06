@@ -137,7 +137,7 @@ Use a private overlay network (Tailscale, WireGuard or Twingate), not port forwa
 |---|---|
 | `nogt run [--join] [serve flags]` | keep `nogt serve` running: restarts it, health-checks it, follows its LAN address, renews certificates with `--acme-home`, and becomes a new build itself once that build has proven healthy (it rolls back one that isn't) |
 | `nogt serve [flags]` | the web UI and API; a hub for the machines that join it |
-| `nogt join <hub> <join-code>` | join a hub |
+| `nogt join <hub> <join-code>` | join a hub; on a machine already running nogt, switch it to a new code |
 | `nogt install` / `uninstall` | Windows: stay connected in the background (a per-user scheduled task) |
 | `nogt hook --install` / `--uninstall` / `--print-config` | Claude Code hooks for improved status tracking |
 | `nogt doctor` | check this machine's driver and hooks, step by step |

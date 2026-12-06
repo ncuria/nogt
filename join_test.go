@@ -1289,7 +1289,55 @@ func TestJoinCodeForAJoinedMachine(t *testing.T) {
 	if !hub.sv.joins.has("laptop") || hub.sv.joins.expires("laptop") != 0 {
 		t.Error("refused, so its code still works")
 	}
-	if code, _ := join(`{"machine":"laptop","platform":"linux-amd64","replace":true}`); code != 200 {
-		t.Errorf("with replace: %d", code)
+	code, body := join(`{"machine":"laptop","platform":"linux-amd64","replace":true}`)
+	if code != 200 || !strings.Contains(body, `"rejoin"`) || !strings.Contains(body, "~/.nogt/bin/nogt join https://") {
+		t.Errorf("with replace, it's made, with the one command a machine already set up needs: %d %s", code, body)
+	}
+	if _, body := join(`{"machine":"desk","platform":"linux-amd64"}`); strings.Contains(body, `"rejoin"`) {
+		t.Error("a new machine gets no rejoin step")
+	}
+}
+
+// A joined nogt that's running says so, so nogt join hands it a new code instead of starting a
+// second copy; once the code in join.json changes, a supervised one restarts to use it, and one
+// started by hand doesn't.
+func TestJoinFileHandover(t *testing.T) {
+	defer os.Remove(joinFile())
+	for _, sup := range []bool{true, false} {
+		ts := newTestServer(t, "laptop", false)
+		ts.sv.joinWatchEvery = 10 * time.Millisecond
+		restarted := make(chan struct{}, 1)
+		ts.sv.onRestart = func() { restarted <- struct{}{} }
+		if sup {
+			t.Setenv("NOGT_SUPERVISED", "1")
+		} else {
+			os.Unsetenv("NOGT_SUPERVISED")
+		}
+		old := joinConfig{Hub: "https://hub.example", Token: "old"}
+		saveJoin(old)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { ts.sv.watchJoinFile(ctx, old); close(done) }()
+		time.Sleep(50 * time.Millisecond)
+		r, ok := joinRunningHere()
+		if !ok || r.Pid != os.Getpid() || r.Supervised != sup {
+			t.Errorf("supervised=%v: the running copy says so: %v %+v", sup, ok, r)
+		}
+		saveJoin(joinConfig{Hub: "https://hub.example", Token: "new"})
+		select {
+		case <-restarted:
+			if !sup {
+				t.Error("one started by hand isn't restarted")
+			}
+		case <-time.After(300 * time.Millisecond):
+			if sup {
+				t.Error("a supervised one restarts for the new code")
+			}
+		}
+		cancel()
+		<-done
+		if _, ok := joinRunningHere(); ok {
+			t.Error("once it stops, nothing is running")
+		}
 	}
 }

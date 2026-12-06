@@ -242,7 +242,14 @@ $('#go').onclick = () => busy($('#go'), 'Creating…', async () => {
   const easy = el('div', 'card');
   easy.append(el('p', null, 'Easiest: on the new machine, open this setup link in its browser. It shows these same commands there, ready to copy. It works once, for ' + mins + ' minutes, and needs no login.'),
               commandRow(setup));
-  out.replaceChildren(easy, el('p', 'muted', 'Or run these on the new machine yourself:'), renderSteps(j.steps),
+  const parts = [easy, el('p', 'muted', 'Or run these on the new machine yourself:'), renderSteps(j.steps)];
+  if (j.rejoin) {   // a machine that's already set up: one command, then the full setup in case it was wiped
+    const again = el('div', 'card');
+    again.append(el('p', null, j.rejoin.text), ...j.rejoin.commands.map(commandRow));
+    parts.splice(0, 2, again, el('p', 'muted', 'If ' + m + ' was wiped and needs setting up from scratch, open this setup link on it instead:'), easy,
+      el('p', 'muted', 'Or run these on it yourself:'));
+  }
+  out.replaceChildren(...parts,
     el('p', 'muted', 'These use the address this page was opened with (' + location.host + '). If the new machine reaches the hub at a different address, use that instead; the setup link page fills it in by itself. ' +
                      'The join code and links are shown only now. If you lose them, create a new code for the same name.'));
 });

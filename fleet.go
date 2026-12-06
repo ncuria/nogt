@@ -744,7 +744,8 @@ func (sv *Server) joinToken(w http.ResponseWriter, r *http.Request) {
 	// A machine that has joined loses its connection when its code is replaced, until it joins
 	// again with the new one: that's how a machine whose setup was lost comes back, but never by
 	// accident, so the request must say so.
-	if sv.joins.has(name) && sv.joins.expires(name) == 0 && !b.Replace {
+	rejoin := sv.joins.has(name) && sv.joins.expires(name) == 0
+	if rejoin && !b.Replace {
 		writeJSON(w, 409, map[string]any{"joined": true,
 			"error": name + " has already joined. A new code disconnects it until it joins again with the new code."})
 		return
@@ -759,8 +760,12 @@ func (sv *Server) joinToken(w http.ResponseWriter, r *http.Request) {
 		dl: sv.dl.mint(file, joinLinkTTL), exp: time.Now().Add(joinLinkTTL)}
 	setup := sv.setups.add(p)
 	logf("join code, download link and setup link made for %s (%s)", name, b.Platform)
-	writeJSON(w, 200, map[string]any{"machine": name, "code": p.code, "pin": sv.pin, "sha256": f.SHA256,
-		"setup": "/s/" + setup, "steps": sv.joinSteps(r, p), "expires_in": int(joinLinkTTL.Seconds())})
+	out := map[string]any{"machine": name, "code": p.code, "pin": sv.pin, "sha256": f.SHA256,
+		"setup": "/s/" + setup, "steps": sv.joinSteps(r, p), "expires_in": int(joinLinkTTL.Seconds())}
+	if rejoin { // already set up: one command does it (the full steps stay, for a machine that was wiped)
+		out["rejoin"] = rejoinStep(r, p)
+	}
+	writeJSON(w, 200, out)
 }
 
 var platformRe = regexp.MustCompile(`^(darwin|windows|linux)-(amd64|arm64)$`)

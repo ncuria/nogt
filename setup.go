@@ -124,6 +124,18 @@ func (sv *Server) joinSteps(r *http.Request, p *pendingJoin) []joinStep {
 	}
 }
 
+// rejoinStep: what a machine that's already set up runs to take its new code: no download. The
+// nogt running there switches to it (see watchJoinFile).
+func rejoinStep(r *http.Request, p *pendingJoin) joinStep {
+	join := " join https://" + r.Host + " " + p.code + " --machine " + p.machine
+	bin := "~/.nogt/bin/nogt"
+	if strings.HasPrefix(p.platform, "windows") {
+		bin = `& "$env:LOCALAPPDATA\Programs\nogt\nogt.exe"`
+	}
+	return joinStep{"On " + p.machine + ", run this. It saves the new code, and the nogt already running there switches to it within a few seconds. " +
+		"Nothing to download.", []string{bin + join}}
+}
+
 // setupPage is GET /s/{code}: the page the new machine opens. It holds nothing secret itself;
 // its script fetches the steps (once) from /api/setup/{code}.
 func (sv *Server) setupPage(w http.ResponseWriter, r *http.Request) {
