@@ -198,7 +198,7 @@ See [SECURITY.md](../SECURITY.md). In short:
     - turning step-up off, and adding or removing a passkey, so a borrowed phone can't simply switch the protection off first.
   - **Two first-time cases,** both following from what step-up is for (guarding what a borrowed session could misuse):
     - **the first machine needs none:** on a hub with no other machine, a join code exposes nothing, since a machine that joins gets no view of anything;
-    - **the first passkey needs one, but a recent login counts:** a passkey would pass every later step-up, so even the first needs proof that it's you, and logging in within the last 5 minutes is that proof (for a new user, or one logged in for months who logs in again). A login doesn't count as a step-up for anything else.
+    - **the first passkey is exempt for 5 minutes after logging in:** adding a passkey is protected, because a passkey would pass every later step-up; the one exception is adding the first, within 5 minutes of logging in (a new user, or one who logs in again to set one up). Logging in isn't a step-up: it exempts nothing else.
   - **On by default,** a setting (see below).
   - **Passkey recovery:** would require getting back in with the token. `nogt url` on the hub prints it.
 - **A settings page:**
