@@ -94,7 +94,14 @@ const (
 
 // joinedAllowed: the requests a hub may make of a machine.
 var joinedAllowed = map[string]bool{"/api/tail": true, "/api/send": true, "/api/keys": true, "/api/self-update": true,
-	"/api/changes": true, "/api/diff": true, "/api/files": true, "/api/file": true}
+	"/api/changes": true, "/api/diff": true, "/api/files": true, "/api/file": true, "/api/dir": true}
+
+// vouched: a request its hub sent this machine, with the hub's word that there was a step-up
+// (see repo in web.go). Only a request from the hub carries that weight: on the machine's own
+// page, its own step-up applies.
+func vouched(r *http.Request) bool {
+	return r.Context().Value(inProcessKey{}) != nil && r.URL.Query().Get("vouch") == "1"
+}
 
 type joiner struct {
 	sv  *Server

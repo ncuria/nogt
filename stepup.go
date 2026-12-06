@@ -97,6 +97,16 @@ func (sv *Server) grantStepUp(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]int64{"until": until.Unix()})
 }
 
+// stepUpCheck is GET /api/stepup/check: 200 with a step-up in force (or step-up off), else the
+// usual 403, so the page asks. Revealing a blurred ignored file uses it.
+func (sv *Server) stepUpCheck(w http.ResponseWriter, r *http.Request) {
+	if !sv.steppedUp(r) {
+		writeJSON(w, 403, sv.needStepUp())
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
 // settingsGet is GET /api/settings: the settings.
 func (sv *Server) settingsGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"step_up": sv.settings.get().StepUp})

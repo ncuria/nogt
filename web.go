@@ -315,12 +315,13 @@ func (sv *Server) routes() http.Handler {
 	m.Handle("GET /api/machines", sv.api(sv.machines))
 	m.Handle("GET /api/builds", sv.api(sv.builds))
 	m.Handle("GET /api/tail", sv.api(sv.tail))
-	for _, p := range []string{"/api/changes", "/api/diff", "/api/files", "/api/file"} {
+	for _, p := range []string{"/api/changes", "/api/diff", "/api/files", "/api/file", "/api/dir"} {
 		m.Handle("GET "+p, sv.api(sv.repo))
 	}
 	m.Handle("GET /api/push/key", sv.api(sv.pushKey))
 
 	m.Handle("POST /api/stepup", sv.write(sv.stepUp))
+	m.Handle("GET /api/stepup/check", sv.api(sv.stepUpCheck))
 	m.Handle("POST /api/stepup/passkey/begin", sv.write(sv.stepUpPasskeyBegin))
 	m.Handle("POST /api/stepup/passkey", sv.write(sv.stepUpPasskey))
 	m.Handle("GET /api/passkeys", sv.api(sv.passkeyList))
@@ -687,10 +688,19 @@ func (sv *Server) tail(w http.ResponseWriter, r *http.Request) {
 	writeRaw(w, raw)
 }
 
-// repo serves the Files view: /api/changes, /api/diff, /api/files and /api/file. The machine
-// that owns the session reads its own repository.
+// repo serves the Files view: /api/changes, /api/diff, /api/files, /api/file and /api/dir. The
+// machine that owns the session reads its own repository.
+//
+// With ignored=1, Files also reaches what git ignores ("Show ignored"): listing it is free, but
+// opening one of its files needs a step-up. For a session on another machine, the hub checks the
+// step-up and vouches for it (vouch=1), and the machine takes that word only from its hub.
 func (sv *Server) repo(w http.ResponseWriter, r *http.Request) {
 	q, p := r.URL.Query(), r.URL.Path
+	ignored := q.Get("ignored") == "1"
+	if p == "/api/file" && ignored && !sv.steppedUp(r) && !vouched(r) {
+		writeJSON(w, 403, sv.needStepUp())
+		return
+	}
 	rm, local, err := sv.s.resolve(q.Get("id"), false)
 	if err != nil {
 		writeErr(w, err)
@@ -698,8 +708,14 @@ func (sv *Server) repo(w http.ResponseWriter, r *http.Request) {
 	}
 	if rm != nil {
 		v := url.Values{"id": {local}}
-		if p == "/api/diff" || p == "/api/file" {
+		if p == "/api/diff" || p == "/api/file" || p == "/api/dir" {
 			v.Set("path", q.Get("path"))
+		}
+		if ignored {
+			v.Set("ignored", "1")
+			if p == "/api/file" {
+				v.Set("vouch", "1") // checked just above
+			}
 		}
 		var raw json.RawMessage
 		if err := rm.call("GET", p+"?"+v.Encode(), nil, 30*time.Second, &raw); err != nil {
@@ -725,14 +741,35 @@ func (sv *Server) repo(w http.ResponseWriter, r *http.Request) {
 			describeRepo(&fl, root)
 		}
 		fl.capList()
+		if ignored {
+			if _, err := filesIgnored(cwd, &fl); err != nil {
+				writeErr(w, err)
+				return
+			}
+		}
 		writeJSON(w, 200, fl)
-	case "/api/file":
-		fv, err := gitFile(cwd, q.Get("path"))
+	case "/api/dir":
+		if !ignored {
+			writeErr(w, badRequest{"a folder is listed this way only with ignored=1"})
+			return
+		}
+		dl, err := ignoredDir(cwd, q.Get("path"))
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
-		logf("file viewed: %s %s", local, q.Get("path"))
+		writeJSON(w, 200, dl)
+	case "/api/file":
+		view, what := gitFile, "file viewed"
+		if ignored {
+			view, what = ignoredFile, "ignored file viewed"
+		}
+		fv, err := view(cwd, q.Get("path"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		logf("%s: %s %s", what, local, q.Get("path"))
 		writeJSON(w, 200, fv)
 	case "/api/changes":
 		cs, err := gitChanges(cwd)
