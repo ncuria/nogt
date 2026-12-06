@@ -106,6 +106,11 @@
   pre.diff .hunk { color: var(--blue); }
   pre.diff .meta { color: var(--mute); }
   #changes .find { flex: 1; min-width: 0; padding: .35rem .55rem; border-radius: 7px; background: var(--bg); }
+  #changes .findbox { flex: 1; min-width: 0; display: flex; align-items: center; position: relative; }
+  #changes .findbox .find { padding-right: 2rem; }
+  #changes .findbox .find::-webkit-search-cancel-button { display: none; }   /* the × below is the one clear button */
+  #changes .head .clear { position: absolute; right: .2rem; display: grid; place-items: center; padding: .25rem; border: 0; background: none; color: var(--mute); }
+  #changes .head .clear svg { width: 15px; height: 15px; }
   #changes .sect { padding: .55rem .7rem .3rem; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); font-weight: 600; }
   #changes .about { padding: .65rem .7rem; border-bottom: 1px solid var(--line); font-size: .85rem; }
   #changes .about .name { font-weight: 600; margin-right: .5rem; }
@@ -237,6 +242,7 @@ const ICONS = {
   file: SVG('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>'),   // file
   chevronRight: SVG('<path d="m9 18 6-6-6-6"/>'),   // chevron-right
   chevronDown: SVG('<path d="m6 9 6 6 6-6"/>'),   // chevron-down
+  x: SVG('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),   // x
   bellOff: SVG('<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742"/><path d="m2 2 20 20"/><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"/>'),   // bell-off
 };
 const LABEL = { needs_approval: 'needs approval', waiting: 'waiting', running: 'running', idle: 'idle', done: 'done', ended: 'ended' };
@@ -807,17 +813,25 @@ function renderFiles() {
   if (!head) {   // built once, so typing in the search box isn't interrupted by refreshes
     box.replaceChildren();
     head = el('div', 'head files');
-    const find = el('input', 'find'); find.type = 'search'; find.placeholder = 'Find a file…'; find.setAttribute('aria-label', 'Find a file'); find.value = filesQ;
+    const find = el('input', 'find'); find.type = 'search'; find.value = filesQ;
     find.oninput = () => { filesQ = find.value.trim(); renderFiles(); };
-    head.append(find, el('span', 'branch'));
+    const clear = el('button', 'clear'); clear.innerHTML = ICONS.x; clear.setAttribute('aria-label', 'Clear the search');
+    clear.onclick = () => { find.value = ''; filesQ = ''; renderFiles(); $('#changes').scrollTop = browse.scroll[browse.dir] || 0; };
+    const box2 = el('div', 'findbox'); box2.append(find, clear);
+    head.append(box2, el('span', 'branch'));
     list = el('div', 'flist');
     box.append(head, list);
   }
   head.querySelector('.branch').textContent = repo.branch;
+  // The search covers the folder shown and its subfolders; the box says which.
+  const find = head.querySelector('.find'), where = browse.dir ? browse.dir.slice(browse.dir.lastIndexOf('/') + 1) : '';
+  find.placeholder = where ? 'Find in ' + where + '…' : 'Find a file…';
+  find.setAttribute('aria-label', where ? 'Find a file in ' + where : 'Find a file');
+  head.querySelector('.clear').hidden = !filesQ;
   list.replaceChildren();
   if (repo.message) { list.append(el('div', 'empty', repo.message)); return; }
   const needle = filesQ.toLowerCase();
-  if (needle) return searchResults(list, needle);
+  if (needle) { crumbs(list); return searchResults(list, needle); }
   if (!browse.dir) aboutRepo(list);
   crumbs(list);
   changedSection(list);
@@ -843,25 +857,27 @@ function changeRow(f, shown) {
   return b;
 }
 
-// Search: changed files and files anywhere in the repository whose path matches; up to 200 shown.
+// Search: changed files and files in the folder shown, and below it, whose path (from that
+// folder) matches; up to 200 shown, with their paths from the folder.
 function searchResults(list, needle) {
-  const changed = repo.changes.filter(f => f.path.toLowerCase().includes(needle));
+  const pre = browse.dir ? browse.dir + '/' : '', rel = p => p.slice(pre.length);
+  const changed = repo.changes.filter(f => f.path.startsWith(pre) && rel(f.path).toLowerCase().includes(needle));
   if (changed.length) {
     list.append(el('div', 'sect', 'Changed · ' + changed.length));
-    for (const f of changed) list.append(changeRow(f));
+    for (const f of changed) list.append(changeRow(f, rel(f.path)));
   }
-  const all = repo.files.filter(p => p.toLowerCase().includes(needle))
-    .sort((a, b) => (a.includes('/') - b.includes('/')) || (a < b ? -1 : a > b ? 1 : 0));
+  const all = repo.files.filter(p => p.startsWith(pre) && rel(p).toLowerCase().includes(needle))
+    .sort((a, b) => (rel(a).includes('/') - rel(b).includes('/')) || (a < b ? -1 : a > b ? 1 : 0));
   list.append(el('div', 'sect', 'Matching files · ' + all.length));
   for (const p of all.slice(0, 200)) {
     const b = el('button', 'chg');
-    const path = el('span', 'path'); path.innerHTML = pathLabel(p);
+    const path = el('span', 'path'); path.innerHTML = pathLabel(rel(p));
     b.append(el('span', 'st', ''), path);
     b.onclick = () => openFile(p, 'file');
     list.append(b);
   }
   if (all.length > 200) list.append(el('div', 'more', (all.length - 200) + ' more: type to narrow it down'));
-  if (!all.length && !changed.length) list.append(el('div', 'empty', 'Nothing matches.'));
+  if (!all.length && !changed.length) list.append(el('div', 'empty', browse.dir ? 'Nothing matches in this folder.' : 'Nothing matches.'));
 }
 
 // Go to a folder: going down opens it at its top; going back up returns to where it was left.

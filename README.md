@@ -43,7 +43,7 @@ Run `claude` in Terminal.app or PowerShell. nogt discovers your Claude sessions,
     | Windows | also `↑` `↓` |
     | macOS | also `Tab` `→` `←`; every key is followed by Return, which Terminal adds to everything typed |
 
-  - **Files:** the session's git repo, read-only. Browse it a folder at a time, with what's changed since the last commit (with diffs) at the top, and a count on each folder of what changed inside it; or search the whole repository. Markdown such as a README is formatted for reading. Only files git tracks or would add: ignored files such as `.env` never show.
+  - **Files:** the session's git repo, read-only. Browse it a folder at a time, with what's changed since the last commit (with diffs) at the top, and a count on each folder of what changed inside it; or search the folder you're in and everything below it. Markdown such as a README is formatted for reading. Only files git tracks or would add: ignored files such as `.env` never show.
 - **Works while you're away:** on a locked Mac or a disconnected Windows session, without stealing focus. It keeps machines awake (the display can still sleep).
 - **Notifications and a home-screen app:** add nogt to your home screen and tap the bell to be told when a session needs you. Needs HTTPS; on iPhone, open it from the home screen. Alerts say only which machine and folder, and travel encrypted through your device vendor's push service.
 - **Improved status tracking, optionally:** from Claude Code hooks. Without hooks, it's read from the screen.
