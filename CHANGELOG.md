@@ -2,7 +2,7 @@
 
 All notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.2.0 (2026-12-06)
 
 ### Added
 - **Step-up for sensitive actions.** Adding or removing a machine, adding or removing a passkey, and turning this protection off ask you to confirm it's you first, with a passkey or your login token, good for 5 minutes. It's on by default, on a new Settings page. The prompt and the login page name the hub, so a password manager keeps each hub's token apart.
