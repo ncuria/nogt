@@ -6,13 +6,14 @@ All notable changes, newest first. The format follows [Keep a Changelog](https:/
 
 ### Added
 - **Step-up for sensitive actions.** Adding or removing a machine, adding or removing a passkey, and turning this protection off ask you to confirm it's you first, with a passkey or your login token, good for 5 minutes. It's on by default, on a new Settings page. The prompt and the login page name the hub, so a password manager keeps each hub's token apart.
-- **Files can show what git ignores.** Turn on **Ignored** to list it too, such as notes or a plan Claude wrote outside git, or a `.env`. Opening one of those files asks you to confirm it's you, and its contents blur after a minute alone or when you switch apps. A folder git ignores whole, such as `node_modules`, is read only when you open it. In a folder without git, Ignored lists the folder itself.
-- **Rejoining a machine is one command.** Making a new code for a machine that has already joined asks first, since it disconnects that machine, then shows the one command to run there. `nogt join` on a machine where nogt is already running hands it the new code, rather than starting a second copy.
 - **Passkeys,** on a hub reached at a name over HTTPS: log in, and confirm a step-up, with Face ID, a fingerprint or a security key. Add and remove them in Settings; your first can be added without confirming, right after you log in. The token keeps working, and is the way back in if you lose them.
+- **Files can show what git ignores.** Turn on **Ignored** to list it too, such as notes or a plan Claude wrote outside git, or a `.env`. Opening one of those files asks you to confirm it's you, and its contents blur after a minute alone or when you switch apps, with a Show button over them. A folder git ignores whole, such as `node_modules`, is read only when you open it. In a folder without git, Ignored lists the folder itself.
+- **Rejoining a machine is one command.** Making a new code for a machine that has already joined asks first, since it disconnects that machine, then shows the one command to run there. `nogt join` on a machine where nogt is already running hands it the new code, rather than starting a second copy. On the hub, `nogt machine add` needs `--replace` for such a machine.
 
 ### Changed
 - **Files browses a folder at a time.** A path at the top goes back up; what changed in and below the folder is at the top, and foldable; each folder shows its file count and how many of its files changed. Going back up, or back from a file, returns to where you were.
 - **Find searches the folder you're in** and everything below it (from the top, the whole repository), and an × clears it.
+- **Making a join code** shows what it's for in place of the form, with **Add another machine** to start over, so a second click can't make a duplicate; errors show beside the form.
 
 ### Fixed
 - **Files opened part-way down, or at the bottom,** keeping its place from earlier or from another session. It now starts at its top.
