@@ -5,7 +5,7 @@ All notable changes, newest first. The format follows [Keep a Changelog](https:/
 ## Unreleased
 
 ### Added
-- **Step-up for sensitive actions.** Removing a machine, adding a machine once the hub has one, adding or removing a passkey, and turning this protection off ask you to confirm it's you first, with a passkey or your login token, good for 5 minutes. It's on by default, on a new Settings page. The prompt and the login page name the hub, so a password manager keeps each hub's token apart.
+- **Step-up for sensitive actions.** Adding or removing a machine, adding or removing a passkey, and turning this protection off ask you to confirm it's you first, with a passkey or your login token, good for 5 minutes. It's on by default, on a new Settings page. The prompt and the login page name the hub, so a password manager keeps each hub's token apart.
 - **Passkeys,** on a hub reached at a name over HTTPS: log in, and confirm a step-up, with Face ID, a fingerprint or a security key. Add and remove them in Settings; your first can be added without confirming, right after you log in. The token keeps working, and is the way back in if you lose them.
 
 ### Changed
