@@ -1171,15 +1171,18 @@ function stopVeil() { if (veil) { veil.stop(); veil = null; } }
 function startVeil(body, eye) {
   stopVeil();
   let timer = 0;
+  const restart = () => { clearTimeout(timer); timer = setTimeout(() => show(true), VEIL_AFTER); };
   const show = covered => {
     body.classList.toggle('veiled', covered);
     eye.hidden = false;
     eye.innerHTML = (covered ? ICONS.eye : ICONS.eyeOff) + '<span>' + (covered ? 'Show' : 'Hide') + '</span>';
     eye.setAttribute('aria-label', covered ? 'Show the file’s contents' : 'Hide the file’s contents');
     clearTimeout(timer);
-    if (!covered) timer = setTimeout(() => show(true), VEIL_AFTER);
+    if (!covered) restart();
   };
-  const touched = () => { if (!body.classList.contains('veiled')) show(false); };   // restarts the minute
+  // A touch, key or scroll only restarts the minute. It must not redraw the eye: a press on the
+  // eye would replace what's under the pointer before its click, and browsers then drop the click.
+  const touched = () => { if (!body.classList.contains('veiled')) restart(); };
   const away = () => { if (document.hidden) show(true); };
   const cover = () => show(true);
   const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
