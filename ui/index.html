@@ -736,6 +736,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const q = (k, v) => k + '=' + encodeURIComponent(v);
 
 function setPane(p) {
+  const entering = p !== pane;
   pane = p; diffPath = null; opening++;   // a file still loading is dropped
   document.querySelectorAll('#paneSeg button').forEach(b => {
     b.classList.toggle('on', b.dataset.pane === p); b.setAttribute('aria-selected', b.dataset.pane === p);
@@ -743,6 +744,9 @@ function setPane(p) {
   });
   $('#out').hidden = p !== 'terminal';
   $('#changes').hidden = p !== 'changes';
+  // Files starts at its top each time it's shown: the box is one for every session, and kept its
+  // old place. (Once shown: a hidden box can't be scrolled.)
+  if (p === 'changes' && entering) $('#changes').scrollTop = 0;
   if (p !== 'terminal') $('#jump').style.display = 'none'; else updateJump();
   fitScreen();
   stopChanges();
