@@ -186,6 +186,26 @@ See [SECURITY.md](../SECURITY.md). In short:
 - **The hub in a container** works behind nginx/Proxy Manager with `--behind-proxy`. It needs a read timeout above the 25 s long-poll; 60–90 s works.
 
 ## 9. Next
+- **Step-up for sensitive actions.** A fresh check that it's you (like GitHub's sudo mode) before an action that exposes or changes something sensitive, so a lost phone, a borrowed one or a glance over the shoulder doesn't get it for free. It isn't protection against the user, who can ask Claude for anything.
+  - **How:** a passkey where one can work, and the login token entered again otherwise: always available, and the only way on a hub reached by its IP over plain HTTP, where passkeys can't work (and where the token's cookie already goes with every request, so nothing new is exposed). The token prompt is a proper password form, with a username naming the hub (`nogt @ <host:port>`, so hubs on one server stay apart) and a field marked `current-password`, as is the login page, so a password manager saves and fills it. On a phone, autofill asks for Face ID, a fingerprint or the passcode first. On plain HTTP, browsers mark the form "Not secure", which is true.
+  - **Lasts 5 minutes:** other protected actions in that time don't ask again.
+  - **Protected actions:**
+    - opening a git-ignored folder or file in Files, and revealing a blurred view of one (see below);
+    - removing a machine;
+    - making a join code, once the hub has at least one other machine: setting up the first one needs no step-up.
+  - **On by default,** a setting (see below).
+  - **Passkey recovery:** would require getting back in with the token. `nogt url` on the hub prints it.
+- **A settings page:**
+  - step-up on or off;
+  - passkeys: register one, see them, remove one;
+  - (and a home for later options).
+- **Passkeys,** for logging in and for step-up. They need a secure page with a domain name. The login token always works too: it's the fallback and the recovery.
+- **Files: what git ignores.** Files lists only what git does for the session's folder (tracked files, and new files git doesn't ignore), so files Claude writes outside git, such as notes or a plan, can't be read from the phone.
+  - **"Show ignored,"** off by default, lists ignored folders and files too, limited to the session's folder; a folder without git is listed the same way.
+  - **Opening one needs a step-up.** Credential files (`.env*`, `*.pem`, `*.key`, `id_*`, …) aren't hidden: they're as reachable as anything else ignored, behind the same step-up.
+  - **A view showing ignored content blurs after a minute without interaction,** with an eye button to reveal it. The eye is a protected action: within a step-up's 5 minutes it reveals at once (one extra tap); after that, it asks again.
+  - **Listing:** a folder at a time, with ignored folders collapsed until opened. Today's view gets the whole repository as one list (shown up to 5,000 files), which is cheap only because git leaves out what it ignores; a single `node_modules` can hold tens of thousands of files. Opening a folder reads only that folder.
+  - **Logged:** every file opened is logged, as file views are now.
 - **A Conversation view, read from Claude Code's transcript.** The terminal holds only part of a conversation: Claude redraws its screen in place, and a resumed session (`claude --resume`) shows a recap, not the earlier exchange. So scrolling back in the screen view soon reaches the shell's own history. Each session's transcript (`~/.claude/projects/<folder>/<session-id>.jsonl`, whose path the hooks receive) has all of it. The view would be read-only, with your messages, Claude's replies, tool calls in brief, and search; scrolling back past the screen would continue there. To keep in mind:
   - A transcript holds whatever Claude read, `.env` files and printed tokens included: exactly what Files never shows. That isn't new power (the token can already ask Claude to print a file), but it is new exposure. So when it's built, tool results would stay collapsed until tapped (and be logged, like file views), and SECURITY.md would say plainly that this view can show what Files never does.
   - The path comes from hook input, which any local process can send: read only regular files under Claude's `projects` folder, through `os.Root`, matched to the session by its id.
@@ -194,6 +214,5 @@ See [SECURITY.md](../SECURITY.md). In short:
 - A `tmux` driver (Linux, WSL).
 - Tappable file paths in the terminal view, opening that file in Files.
 - `nogt show <file>`: Claude (or you) sends a file to the phone, opening it in Files, perhaps with a notification.
-- Passkeys for the UI.
-- Signed releases.
+- **OS code signing.** Releases already carry signed build provenance (GitHub build attestations: `gh attestation verify <file> -R ncuria/nogt`). What's missing is the operating systems' own signing: Apple notarization (a Developer ID signature), so macOS doesn't warn when nogt first runs, and Windows Authenticode, so SmartScreen doesn't. Both need a paid certificate, and secrets in the release workflow.
 - An optional native-styling view, built only if a permission-free way appears.
