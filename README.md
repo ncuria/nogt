@@ -167,6 +167,8 @@ Anyone holding a machine's web token can type into its Claude sessions, so **tre
 - keep nogt on your LAN or an overlay network;
 - use HTTPS for anything that leaves the LAN.
 
+Sensitive actions, such as removing a machine, ask for the token again first, good for 5 minutes (**Settings**, on by default), so a lost or borrowed phone that's still logged in can't do them unasked.
+
 The details, including what each credential can do, are in [SECURITY.md](SECURITY.md).
 
 ## What's in `~/.nogt`

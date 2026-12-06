@@ -128,6 +128,23 @@ func (ts *testServer) do(t *testing.T, method, path, body string, hdr map[string
 	return resp.StatusCode, string(b), resp.Header
 }
 
+// stepUp confirms with the web token, as the step-up prompt does, and returns the header that
+// carries the step-up on later requests.
+func (ts *testServer) stepUp(t *testing.T) map[string]string {
+	t.Helper()
+	code, body, h := ts.do(t, "POST", "/api/stepup", `{"password":"`+ts.sv.token+`"}`, nil)
+	if code != 200 {
+		t.Fatalf("step-up: %d %s", code, body)
+	}
+	for _, c := range (&http.Response{Header: h}).Cookies() {
+		if c.Name == stepUpCookie {
+			return map[string]string{"Cookie": c.Name + "=" + c.Value}
+		}
+	}
+	t.Fatal("step-up: no cookie")
+	return nil
+}
+
 func TestAuth(t *testing.T) {
 	ts := newTestServer(t, "desk", false)
 	none := map[string]string{"no-cookie": ""}

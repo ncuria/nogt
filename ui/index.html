@@ -20,7 +20,7 @@
   .iconbtn { border: 0; background: none; padding: .3rem; color: var(--mute); display: inline-flex; border-radius: 6px; }
   .iconbtn svg { width: 18px; height: 18px; display: block; }
   .iconbtn.on { color: var(--fg); }
-  body.detail #machinesLink { display: none; }
+  body.detail #machinesLink, body.detail #settingsLink { display: none; }
   #send { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; }
   #send.busy { opacity: .75; cursor: progress; }
   #send.busy::before { content: ""; width: .8em; height: .8em; border-radius: 50%; border: 2px solid currentColor;
@@ -190,6 +190,7 @@
   <h1 id="title">nogt</h1>
   <span class="meta" id="meta"></span>
   <a id="machinesLink" class="iconbtn" href="/machines" aria-label="Machines" title="Machines: versions, updates, add a machine, downloads"></a>
+  <a id="settingsLink" class="iconbtn" href="/settings" aria-label="Settings" title="Settings"></a>
   <button id="bell" class="iconbtn" hidden aria-label="Notifications" title="Notifications"></button>
 </header>
 
@@ -243,6 +244,7 @@ const ICONS = {
   chevronRight: SVG('<path d="m9 18 6-6-6-6"/>'),   // chevron-right
   chevronDown: SVG('<path d="m6 9 6 6 6-6"/>'),   // chevron-down
   x: SVG('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),   // x
+  settings: SVG('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>'),   // settings
   bellOff: SVG('<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742"/><path d="m2 2 20 20"/><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"/>'),   // bell-off
 };
 const LABEL = { needs_approval: 'needs approval', waiting: 'waiting', running: 'running', idle: 'idle', done: 'done', ended: 'ended' };
@@ -1186,6 +1188,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#bellMe
 
 $('#bell').onclick = bellClick;
 $('#machinesLink').innerHTML = ICONS.machines;
+$('#settingsLink').innerHTML = ICONS.settings;
 $('#bell').innerHTML = ICONS.bellOff;
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('/sw.js').then(r => { swReg = r; bellState(); }).catch(() => {});

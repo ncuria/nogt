@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -681,6 +682,10 @@ func (sv *Server) removeMachine(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "bad json"})
 		return
 	}
+	if !sv.steppedUp(r) {
+		writeJSON(w, 403, needStepUp)
+		return
+	}
 	if strings.EqualFold(b.Machine, sv.s.machine) {
 		writeJSON(w, 400, map[string]string{"error": "this is the hub itself; it can’t be removed from its own page"})
 		return
@@ -710,6 +715,12 @@ func (sv *Server) joinToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(b.Machine)
+	// A step-up once the hub has another machine: on a hub with none, a join code exposes
+	// nothing (a machine that joins gets no view of anything), so setting up the first is free.
+	if !sv.steppedUp(r) && slices.ContainsFunc(sv.joins.names(), func(n string) bool { return !strings.EqualFold(n, name) }) {
+		writeJSON(w, 403, needStepUp)
+		return
+	}
 	if err := nameFree(name, sv.s.machine); err != nil {
 		writeErr(w, err)
 		return

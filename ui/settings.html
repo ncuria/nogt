@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>nogt · settings</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfaf8">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161513">
+<link rel="stylesheet" href="/ui.css">
+<style>
+  header a { color: var(--mute); text-decoration: none; font-size: .9rem; }
+  @media (pointer: coarse) { header a { min-height: var(--tap); display: inline-flex; align-items: center; } }
+  main { padding: .5rem 1rem 3rem; max-width: 46rem; margin: 0 auto; }
+  h2 { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--mute); margin: 1.6rem 0 .5rem; font-weight: 600; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .8rem .9rem; }
+  .setting { display: flex; gap: .8rem; align-items: center; justify-content: space-between; }
+  .setting strong { display: block; }
+  .muted { color: var(--mute); font-size: .88rem; margin: .4rem 0 0; }
+  .err { color: var(--red); font-size: .85rem; margin-top: .5rem; }
+  /* A switch: a checkbox drawn as a track and a knob. */
+  .switch { appearance: none; flex: none; width: 2.6rem; height: 1.5rem; border-radius: 1rem; background: var(--line); position: relative; cursor: pointer; transition: background .15s; }
+  .switch::after { content: ''; position: absolute; top: .15rem; left: .15rem; width: 1.2rem; height: 1.2rem; border-radius: 50%; background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: left .15s; }
+  .switch:checked { background: var(--green); }
+  .switch:checked::after { left: 1.25rem; }
+  .switch:disabled { opacity: .5; }
+</style>
+</head>
+<body>
+<header><a href="/" aria-label="Back to sessions">← Sessions</a><h1>Settings</h1><span></span></header>
+<main>
+<h2>Step-up</h2>
+<div class="card">
+  <label class="setting" for="stepUp">
+    <span><strong>Confirm it’s you before sensitive actions</strong></span>
+    <input type="checkbox" class="switch" id="stepUp" role="switch" disabled>
+  </label>
+  <p class="muted">Removing a machine, adding a machine once the hub has one, and turning this off each ask for your login token again first. A confirmation lasts 5 minutes. This guards against a lost or borrowed phone, or someone looking over your shoulder.</p>
+  <p class="muted" id="state"></p>
+  <div class="err" id="err" role="alert"></div>
+</div>
+</main>
+<script src="/ui.js"></script>
+<script>
+const box = $('#stepUp');
+function show(s) {
+  box.checked = s.step_up; box.disabled = false;
+  const left = s.stepped_up_until ? Math.ceil((s.stepped_up_until * 1000 - Date.now()) / 60000) : 0;
+  $('#state').textContent = !s.step_up ? 'Off: sensitive actions go ahead without asking.'
+    : left > 0 ? 'You confirmed recently: no need to again for ' + left + ' more minute' + (left === 1 ? '' : 's') + '.' : '';
+}
+box.onchange = async () => {
+  const want = box.checked;
+  box.disabled = true; $('#err').textContent = '';
+  try { show(await api('/api/settings', { step_up: want })); }
+  catch (e) { box.checked = !want; box.disabled = false; $('#err').textContent = e.message; }
+};
+api('/api/settings').then(show).catch(e => { $('#err').textContent = e.message; });
+</script>
+</body>
+</html>
