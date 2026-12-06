@@ -683,7 +683,7 @@ func (sv *Server) removeMachine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !sv.steppedUp(r) {
-		writeJSON(w, 403, needStepUp)
+		writeJSON(w, 403, sv.needStepUp())
 		return
 	}
 	if strings.EqualFold(b.Machine, sv.s.machine) {
@@ -718,7 +718,7 @@ func (sv *Server) joinToken(w http.ResponseWriter, r *http.Request) {
 	// A step-up once the hub has another machine: on a hub with none, a join code exposes
 	// nothing (a machine that joins gets no view of anything), so setting up the first is free.
 	if !sv.steppedUp(r) && slices.ContainsFunc(sv.joins.names(), func(n string) bool { return !strings.EqualFold(n, name) }) {
-		writeJSON(w, 403, needStepUp)
+		writeJSON(w, 403, sv.needStepUp())
 		return
 	}
 	if err := nameFree(name, sv.s.machine); err != nil {

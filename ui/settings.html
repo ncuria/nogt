@@ -27,6 +27,14 @@
   .switch:checked { background: var(--green); }
   .switch:checked::after { left: 1.25rem; }
   .switch:disabled { opacity: .5; }
+  .pk { display: flex; gap: .6rem; align-items: center; padding: .45rem 0; border-bottom: 1px solid var(--line); }
+  .pk:last-child { border-bottom: 0; }
+  .pk .info { flex: 1; min-width: 0; }
+  .pk .name { display: block; overflow-wrap: anywhere; font-weight: 600; }
+  .pk .when { display: block; color: var(--mute); font-size: .82rem; }
+  .pk button { border: 0; background: none; padding: .2rem; color: var(--mute); text-decoration: underline; font-size: .85rem; }
+  #pkAdd { display: flex; gap: .5rem; margin-top: .6rem; }
+  #pkAdd input { flex: 1; min-width: 0; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
 </style>
 </head>
 <body>
@@ -38,9 +46,20 @@
     <span><strong>Confirm it’s you before sensitive actions</strong></span>
     <input type="checkbox" class="switch" id="stepUp" role="switch" disabled>
   </label>
-  <p class="muted">Removing a machine, adding a machine once the hub has one, and turning this off each ask for your login token again first. A confirmation lasts 5 minutes. This guards against a lost or borrowed phone, or someone looking over your shoulder.</p>
+  <p class="muted">Removing a machine, adding a machine once the hub has one, adding or removing a passkey, and turning this off each ask you to confirm it’s you first, with a passkey or your login token. A confirmation lasts 5 minutes. This guards against a lost or borrowed phone, or someone looking over your shoulder.</p>
   <p class="muted" id="state"></p>
   <div class="err" id="err" role="alert"></div>
+</div>
+
+<h2>Passkeys</h2>
+<div class="card">
+  <div id="pkList"></div>
+  <form id="pkAdd">
+    <input id="pkName" maxlength="60" placeholder="Name it, e.g. iPhone" aria-label="A name for the passkey">
+    <button>Add a passkey</button>
+  </form>
+  <p class="muted" id="pkNote">Log in, and confirm it’s you, with Face ID, a fingerprint or a security key instead of the token. The token keeps working too, and is the way back in if you lose them.</p>
+  <div class="err" id="pkErr" role="alert"></div>
 </div>
 </main>
 <script src="/ui.js"></script>
@@ -59,6 +78,38 @@ box.onchange = async () => {
   catch (e) { box.checked = !want; box.disabled = false; $('#err').textContent = e.message; }
 };
 api('/api/settings').then(show).catch(e => { $('#err').textContent = e.message; });
+
+// Passkeys: the hub's, with when each was added and last used, and a way to add or remove one.
+const day = s => new Date(s * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+function showKeys(j) {
+  const list = $('#pkList'); list.replaceChildren();
+  for (const p of j.passkeys) {
+    const row = el('div', 'pk'), rm = el('button', null, 'Remove');
+    rm.setAttribute('aria-label', 'Remove the passkey ' + p.name);
+    rm.onclick = async () => {
+      if (!confirm('Remove the passkey “' + p.name + '”? It won’t log in here any more.')) return;
+      $('#pkErr').textContent = '';
+      try { showKeys(await api('/api/passkeys/remove', { id: p.id })); } catch (e) { $('#pkErr').textContent = e.message; }
+    };
+    const info = el('span', 'info');
+    info.append(el('span', 'name', p.name), el('span', 'when', 'added ' + day(p.added) + (p.used ? ' · last used ' + day(p.used) : '')));
+    row.append(info, rm);
+    list.append(row);
+  }
+  if (!j.passkeys.length) list.append(el('p', 'muted', j.first_free
+    ? 'None yet. You logged in a moment ago, so adding your first won’t ask you to confirm.' : 'None yet.'));
+}
+if (!passkeysHere()) {
+  $('#pkAdd').hidden = true;
+  $('#pkNote').textContent = 'Passkeys need this page on HTTPS at a name, such as nogt.example.net: browsers don’t allow them on an IP address or plain HTTP. The token works everywhere.';
+}
+$('#pkAdd').onsubmit = async e => {
+  e.preventDefault();
+  const b = $('#pkAdd button'); b.disabled = true; $('#pkErr').textContent = '';
+  try { showKeys(await addPasskey($('#pkName').value)); $('#pkName').value = ''; } catch (e) { $('#pkErr').textContent = passkeyError(e); }
+  b.disabled = false;
+};
+api('/api/passkeys').then(showKeys).catch(e => { $('#pkErr').textContent = e.message; });
 </script>
 </body>
 </html>

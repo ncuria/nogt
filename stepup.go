@@ -23,9 +23,11 @@ const (
 	stepUpCookie = "nogt_up"
 )
 
-// needStepUp: the answer to a protected request without a step-up in force. The page asks, then
-// sends the request again.
-var needStepUp = map[string]any{"error": "confirm it’s you first", "step_up": true}
+// needStepUp: the answer to a protected request without a step-up in force. The page asks (with a
+// passkey, if the hub has any, or the token), then sends the request again.
+func (sv *Server) needStepUp() map[string]any {
+	return map[string]any{"error": "confirm it’s you first", "step_up": true, "passkeys": sv.passkeys.count() > 0}
+}
 
 func (sv *Server) stepUpKey() []byte {
 	k := sha256.Sum256([]byte("nogt step-up\x00" + sv.token))
@@ -83,10 +85,15 @@ func (sv *Server) stepUp(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 403, map[string]string{"error": "Wrong token."})
 		return
 	}
+	logf("step-up ok from %s", ip)
+	sv.grantStepUp(w, r)
+}
+
+// grantStepUp sets a step-up cookie good for stepUpFor, and answers with when it ends.
+func (sv *Server) grantStepUp(w http.ResponseWriter, r *http.Request) {
 	until := time.Now().Add(stepUpFor)
 	http.SetCookie(w, &http.Cookie{Name: stepUpCookie, Value: sv.stepUpValue(until), Path: "/",
 		MaxAge: int(stepUpFor / time.Second), HttpOnly: true, Secure: sv.overTLS(r), SameSite: http.SameSiteStrictMode})
-	logf("step-up ok from %s", ip)
 	writeJSON(w, 200, map[string]int64{"until": until.Unix()})
 }
 
@@ -113,7 +120,7 @@ func (sv *Server) settingsSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !*b.StepUp && !sv.steppedUp(r) {
-		writeJSON(w, 403, needStepUp)
+		writeJSON(w, 403, sv.needStepUp())
 		return
 	}
 	if err := sv.settings.set(func(s *settings) { s.StepUp = *b.StepUp }); err != nil {

@@ -167,7 +167,7 @@ Anyone holding a machine's web token can type into its Claude sessions, so **tre
 - keep nogt on your LAN or an overlay network;
 - use HTTPS for anything that leaves the LAN.
 
-Sensitive actions, such as removing a machine, ask for the token again first, good for 5 minutes (**Settings**, on by default), so a lost or borrowed phone that's still logged in can't do them unasked.
+Sensitive actions, such as removing a machine, ask you to confirm it's you first, good for 5 minutes (**Settings**, on by default), so a lost or borrowed phone that's still logged in can't do them unasked. On a hub reached at a name over HTTPS, you can add **passkeys** in Settings, to log in and confirm with Face ID, a fingerprint or a security key; the token always works too.
 
 The details, including what each credential can do, are in [SECURITY.md](SECURITY.md).
 
@@ -178,6 +178,7 @@ The details, including what each credential can do, are in [SECURITY.md](SECURIT
 | `join.json` | on a machine: its hub's address, fingerprint and join code |
 | `hub.json`, `join-tokens.json`, `tls/self.key` | on the hub: how machines reach it, a hash of each join code, and its TLS key |
 | `push.json`, `vapid.pem` | on the hub: devices with notifications on, and the key that signs them |
+| `settings.json`, `passkeys.json` | on the hub: the Settings page's options, and the public keys of your passkeys |
 | `nogt.db` | Claude Code hook events (last 7 days), when the hooks are installed |
 | `web.log`, `nogt.log` | logs (capped at 10 MB, with one older copy); they never hold the token |
 | `nogt-run-*.pid`, `start-nogt.command` | `nogt run`'s process ID, and the launcher from "Start it at login" if you made one |
