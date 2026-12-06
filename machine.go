@@ -576,7 +576,7 @@ func checkJoin(cfg joinConfig, timeout time.Duration) (ok bool, why string) {
 // machineMain: `nogt machine add <name>`, on the hub, prints the command that joins <name>.
 func machineMain(args []string) {
 	usage := func() {
-		fmt.Fprintln(os.Stderr, "usage: nogt machine add <name> | list | remove <name>   (on the hub)")
+		fmt.Fprintln(os.Stderr, "usage: nogt machine add <name> [--replace] | list | remove <name>   (on the hub)")
 		os.Exit(2)
 	}
 	if len(args) == 0 {
@@ -609,7 +609,7 @@ func machineMain(args []string) {
 			fail(err)
 		}
 		fmt.Printf("removed %s: it can't connect again until it's given a new join code\n", args[1])
-	case args[0] == "add" && len(args) == 2:
+	case args[0] == "add" && (len(args) == 2 || len(args) == 3 && args[2] == "--replace"):
 		h, err := loadHubInfo()
 		if err != nil {
 			fail(fmt.Errorf("start the hub first (nogt serve or nogt run): it writes %s", hubFile()))
@@ -617,6 +617,16 @@ func machineMain(args []string) {
 		if err := nameFree(args[1], h.Machine); err != nil {
 			fail(err)
 		}
+		// As on the Machines page: a new code cuts off a machine using its current one, so only if asked.
+		m, err := readJoinTokens()
+		if err != nil {
+			fail(err)
+		}
+		prev, had := m[args[1]]
+		if had && prev.Expires == 0 && len(args) == 2 {
+			fail(fmt.Errorf("%s has already joined. A new code disconnects it until it joins again with the new code; to do that, run: nogt machine add %s --replace", args[1], args[1]))
+		}
+		rejoin := had && (prev.Expires == 0 || prev.Joined)
 		tok, err := mintJoinToken(args[1])
 		if err != nil {
 			fail(err)
@@ -627,6 +637,9 @@ func machineMain(args []string) {
 			fmt.Println("(Replace HUB-ADDRESS with the https address your proxy serves this hub on; start the hub with --name to fill it in.)")
 		}
 		fmt.Printf("On %s, run:\n  nogt join %s %s\n", args[1], url, fleet.JoinCode(tok, h.Pin))
+		if rejoin {
+			fmt.Printf("%s is already set up, so that's all it needs: the nogt running there switches to the new code.\n", args[1])
+		}
 	default:
 		usage()
 	}

@@ -83,7 +83,7 @@ Open that link on your phone, on the same network, and let your password manager
 
 ## More machines
 The Mac you started on is your **hub**: it serves the page and gathers the others. Every other machine joins it.
-1. On a device that's already logged in (your phone, say), open the hub's **Machines** page (the monitor icon), name the new machine, choose its platform, and press **Create join code**.
+1. On a device that's already logged in (your phone, say), open the hub's **Machines** page (the monitor icon), name the new machine, choose its platform, and press **Create join code** (it asks you to confirm it's you first).
 2. On the new machine, open the short **setup link** the page shows (like `http://<hub>:7420/s/7kq9f-m2pxw`) in its browser, and run the commands it lists. The setup link works once, for 30 minutes, and needs no login. The commands download nogt with a one-time link, check its SHA-256, and join. In short, on a Mac (in Terminal.app):
    ```sh
    curl -fsSLo nogt '<one-time link>' && echo '<sha256>  nogt' | shasum -a 256 -c - \
@@ -104,7 +104,8 @@ The Mac you started on is your **hub**: it serves the page and gathers the other
 - **To remove a machine** (a lost laptop, say), press the trash icon on its card on the Machines page, or run `nogt machine remove <name>` on the hub. It's cut off at once and can't connect again until it's given a new code. `nogt machine list` shows them all.
 - **A join code nobody uses within 24 hours stops working,** so one you made and forgot doesn't stay valid. Once a machine has used its code, it keeps working until that machine is removed. The hub keeps only a hash of each code.
 - **A machine trusts only the hub it joined.** Only `nogt join`, run on the machine itself, sets which hub that is; nothing the hub sends can change it. To move machines to another hub, or after changing how the hub proves itself (a real certificate, a proxy, a lost key), join each machine again.
-- `nogt machine add <name>`, on the hub, prints the join command without the page.
+- **To join a machine again** (its setup was lost, or you moved it to another hub), make a new code for its name. If it's connected, the page warns first, since the new code disconnects it. For a machine that's already set up, the page shows one command to run there, `nogt join` with the new code: it saves the code, and the nogt running there switches to it within a few seconds.
+- `nogt machine add <name>`, on the hub, prints the join command without the page. For a machine that has already joined, add `--replace`.
 
 ## Reaching it from anywhere
 Use a private overlay network (Tailscale, WireGuard or Twingate), not port forwarding. For HTTPS, which is needed for a home-screen app and secure cookies:
@@ -142,7 +143,7 @@ Use a private overlay network (Tailscale, WireGuard or Twingate), not port forwa
 | `nogt hook --install` / `--uninstall` / `--print-config` | Claude Code hooks for improved status tracking |
 | `nogt doctor` | check this machine's driver and hooks, step by step |
 | `nogt url` | the login link for this machine's page (it holds the token) |
-| `nogt machine add <name>` / `list` / `remove <name>` | on the hub: the join command for a new machine; the machines; revoke one |
+| `nogt machine add <name> [--replace]` / `list` / `remove <name>` | on the hub: the join command for a new machine (or a new code for one); the machines; revoke one |
 | `nogt health` | exit 0 if this machine's server answers (the container's health check) |
 
 Useful `serve` flags: `--driver none` (hub only), `--behind-proxy`, `--tls-dir` / `--name`, `--machine`, `--allow-sleep`.
@@ -176,6 +177,7 @@ The details, including what each credential can do, are in [SECURITY.md](SECURIT
 |---|---|
 | `web-token` | the password for this machine's page |
 | `join.json` | on a machine: its hub's address, fingerprint and join code |
+| `join.lock`, `join-running.json` | on a machine: held while nogt runs joined, saying whether it's supervised, so `nogt join` hands a new code to it |
 | `hub.json`, `join-tokens.json`, `tls/self.key` | on the hub: how machines reach it, a hash of each join code, and its TLS key |
 | `push.json`, `vapid.pem` | on the hub: devices with notifications on, and the key that signs them |
 | `settings.json`, `passkeys.json` | on the hub: the Settings page's options, and the public keys of your passkeys |
