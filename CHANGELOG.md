@@ -2,6 +2,15 @@
 
 All notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+- **Files browses a folder at a time.** A path at the top goes back up; what changed in and below the folder is at the top, and foldable; each folder shows its file count and how many of its files changed. Going back up, or back from a file, returns to where you were.
+- **Find searches the folder you're in** and everything below it (from the top, the whole repository), and an × clears it.
+
+### Fixed
+- **Files opened part-way down, or at the bottom,** keeping its place from earlier or from another session. It now starts at its top.
+
 ## 0.1.1 (2026-12-04)
 
 ### Fixed
