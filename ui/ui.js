@@ -12,7 +12,7 @@ async function api(path, body) {
     // A protected action without a step-up: ask, then send it once more.
     if (r.status === 403 && j.step_up && !asked) {
       if (await stepUp(j.passkeys)) continue;
-      throw Object.assign(new Error('Not confirmed, so nothing was changed.'), { status: 403 });
+      throw Object.assign(new Error('Not confirmed, so that wasn’t done.'), { status: 403 });
     }
     if (!r.ok) throw Object.assign(new Error(j.error || r.statusText || 'HTTP ' + r.status), { status: r.status });
     return j;

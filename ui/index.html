@@ -129,6 +129,18 @@
   .fitem.dir > svg { color: var(--blue); }
   .fitem .fname { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 13px var(--mono); }
   .fitem .meta { display: flex; gap: .45rem; align-items: baseline; font: 12px var(--mono); color: var(--mute); white-space: nowrap; }
+  /* What git ignores ("Show ignored"): dimmed, and marked as such. */
+  #changes .head .ignToggle { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
+  #changes .head .ignToggle svg { width: 15px; height: 15px; }
+  #changes .head .ignToggle[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .fitem.ign .fname, .chg.ign .path { color: var(--mute); }
+  .fitem.ign.dir > svg { color: var(--mute); }
+  .ignTag { font: 11px var(--mono); color: var(--mute); border: 1px solid var(--line); border-radius: 5px; padding: 0 .3rem; white-space: nowrap; }
+  /* An ignored file's contents blur when left alone or when the page goes to the background. */
+  .veil { transition: filter .2s; }
+  .veil.veiled { filter: blur(7px); user-select: none; -webkit-user-select: none; pointer-events: none; }
+  #changes .head .eyeBtn { display: inline-flex; align-items: center; gap: .3rem; }
+  #changes .head .eyeBtn svg { width: 15px; height: 15px; }
   .fitem .changed { color: var(--amber-ink); }
   #changes .seg button { padding: .2rem .55rem; font-size: .78rem; }
   pre.src { margin: 0; padding: .4rem 0; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; counter-reset: ln; tab-size: 4; }
@@ -240,6 +252,8 @@ const ICONS = {
   files: SVG('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>'),   // file-text
   external: SVG('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>'),   // external-link
   folder: SVG('<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'),   // folder
+  eye: SVG('<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>'),   // eye
+  eyeOff: SVG('<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>'),   // eye-off
   file: SVG('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>'),   // file
   chevronRight: SVG('<path d="m9 18 6-6-6-6"/>'),   // chevron-right
   chevronDown: SVG('<path d="m6 9 6 6 6-6"/>'),   // chevron-down
@@ -754,10 +768,14 @@ window.addEventListener('hashchange', route);
 // ---- Files: the session's git repo, read-only ---------------------------------------------
 // What changed (with diffs), every file git tracks or would add, and one file at a time:
 // Markdown formatted, anything else as numbered lines. The server only serves paths git lists.
-let repo = { id: null, files: [], more: 0, changes: [], branch: '', message: '' };
+let repo = { id: null, files: [], more: 0, changes: [], branch: '', message: '', ignored: [], ignoredMore: 0, plain: false, dirs: new Map() };
 // The folder Files shows (its path in the repository, '' at the top), where each folder was left
 // (so coming back up, or back from a file, lands there), and whether Changed is open.
 let browse = { dir: '', scroll: {}, changedOpen: true };
+// "Show ignored": Files also lists what git ignores (off each time the page loads). Its folders are
+// read only when opened; opening one of its files asks you to confirm it's you, and the file's
+// contents blur when left alone (see startVeil). In a folder without git, all of it is listed so.
+let showIgnored = false;
 const scrollKey = () => filesQ ? '\0search' : browse.dir;
 const ST = { modified: 'M', added: 'A', deleted: 'D', renamed: 'R', copied: 'C', new: 'N' };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -765,7 +783,7 @@ const q = (k, v) => k + '=' + encodeURIComponent(v);
 
 function setPane(p) {
   const entering = p !== pane;
-  pane = p; diffPath = null; opening++;   // a file still loading is dropped
+  pane = p; diffPath = null; opening++; stopVeil();   // a file still loading is dropped
   document.querySelectorAll('#paneSeg button').forEach(b => {
     b.classList.toggle('on', b.dataset.pane === p); b.setAttribute('aria-selected', b.dataset.pane === p);
     b.tabIndex = b.dataset.pane === p ? 0 : -1;   // one tab stop for the tab list; arrows move within it
@@ -788,13 +806,17 @@ async function loadChanges(countOnly) {
   let cs, fl = null;
   try {
     const needList = !countOnly && (repo.id !== id || !repo.listAt || Date.now() - repo.listAt > 20000);
-    [cs, fl] = await Promise.all([api('/api/changes?' + q('id', id)), needList ? api('/api/files?' + q('id', id)) : null]);
+    [cs, fl] = await Promise.all([api('/api/changes?' + q('id', id)), needList ? api('/api/files?' + q('id', id) + (showIgnored ? '&ignored=1' : '')) : null]);
   } catch (e) { if (!countOnly && id === current && !diffPath) renderFilesError(e.message); return; }   // a failed refresh never replaces an open file
   if (id !== current) return;
-  if (repo.id !== id) { repo = { id, files: [], more: 0, changes: [], branch: '', message: '' }; filesQ = ''; browse = { dir: '', scroll: {}, changedOpen: true }; }
+  if (repo.id !== id) { repo = { id, files: [], more: 0, changes: [], branch: '', message: '', ignored: [], ignoredMore: 0, plain: false, dirs: new Map() }; filesQ = ''; browse = { dir: '', scroll: {}, changedOpen: true }; }
   repo.changes = cs.repo ? cs.files : []; repo.changesMore = cs.more || 0;
-  repo.branch = cs.branch || ''; repo.message = cs.repo ? '' : cs.message;
-  if (fl) { repo.files = fl.files || []; repo.more = fl.more || 0; repo.listAt = Date.now(); repo.about = fl; }
+  repo.branch = cs.branch || '';
+  if (fl) {
+    repo.files = fl.files || []; repo.more = fl.more || 0; repo.listAt = Date.now(); repo.about = fl;
+    repo.ignored = fl.ignored || []; repo.ignoredMore = fl.ignored_more || 0; repo.plain = !!fl.plain;
+  }
+  repo.message = cs.repo || repo.plain ? '' : cs.message;
   $('#chgCount').textContent = repo.changes.length ? repo.changes.length : '';
   if (countOnly || pane !== 'changes' || diffPath) return;
   renderFiles();
@@ -820,7 +842,14 @@ function renderFiles() {
     const clear = el('button', 'clear'); clear.innerHTML = ICONS.x; clear.setAttribute('aria-label', 'Clear the search');
     clear.onclick = () => { find.value = ''; filesQ = ''; renderFiles(); $('#changes').scrollTop = browse.scroll[browse.dir] || 0; };
     const box2 = el('div', 'findbox'); box2.append(find, clear);
-    head.append(box2, el('span', 'branch'));
+    const ign = el('button', 'ignToggle'); ign.type = 'button';
+    ign.title = 'Also list what git ignores';
+    ign.onclick = () => {
+      showIgnored = !showIgnored; repo.listAt = 0; repo.dirs = new Map();
+      if (!showIgnored) { repo.ignored = []; repo.plain = false; while (browse.dir && insideIgnored(browse.dir)) browse.dir = browse.dir.includes('/') ? browse.dir.slice(0, browse.dir.lastIndexOf('/')) : ''; }
+      renderFiles(); loadChanges();
+    };
+    head.append(box2, el('span', 'branch'), ign);
     list = el('div', 'flist');
     box.append(head, list);
   }
@@ -830,8 +859,16 @@ function renderFiles() {
   find.placeholder = where ? 'Find in ' + where + '…' : 'Find a file…';
   find.setAttribute('aria-label', where ? 'Find a file in ' + where : 'Find a file');
   head.querySelector('.clear').hidden = !filesQ;
+  const ign = head.querySelector('.ignToggle');
+  ign.innerHTML = (showIgnored ? ICONS.eye : ICONS.eyeOff) + '<span>Ignored</span>';
+  ign.setAttribute('aria-pressed', showIgnored);
+  ign.setAttribute('aria-label', 'Show what git ignores');
   list.replaceChildren();
-  if (repo.message) { list.append(el('div', 'empty', repo.message)); return; }
+  if (repo.message) {
+    list.append(el('div', 'empty', repo.message));
+    if (!showIgnored) list.append(el('div', 'more', 'Turn on Ignored to list this folder anyway. Opening a file asks you to confirm it’s you.'));
+    return;
+  }
   const needle = filesQ.toLowerCase();
   if (needle) { crumbs(list); return searchResults(list, needle); }
   if (!browse.dir) aboutRepo(list);
@@ -870,7 +907,7 @@ function searchResults(list, needle) {
   }
   const all = repo.files.filter(p => p.startsWith(pre) && rel(p).toLowerCase().includes(needle))
     .sort((a, b) => (rel(a).includes('/') - rel(b).includes('/')) || (a < b ? -1 : a > b ? 1 : 0));
-  list.append(el('div', 'sect', 'Matching files · ' + all.length));
+  if (!repo.plain) list.append(el('div', 'sect', 'Matching files · ' + all.length));
   for (const p of all.slice(0, 200)) {
     const b = el('button', 'chg');
     const path = el('span', 'path'); path.innerHTML = pathLabel(rel(p));
@@ -879,7 +916,19 @@ function searchResults(list, needle) {
     list.append(b);
   }
   if (all.length > 200) list.append(el('div', 'more', (all.length - 200) + ' more: type to narrow it down'));
-  if (!all.length && !changed.length) list.append(el('div', 'empty', browse.dir ? 'Nothing matches in this folder.' : 'Nothing matches.'));
+  // What git ignores, only with Ignored on: its files listed so far, and those in the ignored
+  // folders opened so far (the rest of a node_modules isn't read just to search it).
+  let ign = [];
+  if (showIgnored) {
+    const known = new Set([...repo.ignored, ...[...repo.dirs.values()].flatMap(d => d.entries || [])]);
+    ign = [...known].filter(p => !p.endsWith('/') && p.startsWith(pre) && rel(p).toLowerCase().includes(needle)).sort();
+    list.append(el('div', 'sect', (repo.plain ? 'Matching files · ' : 'Ignored by git · ') + ign.length));
+    for (const p of ign.slice(0, 200)) list.append(ignRow(rel(p), p, false));
+    if (ign.length > 200) list.append(el('div', 'more', (ign.length - 200) + ' more: type to narrow it down'));
+    if ([...repo.ignored].some(p => p.endsWith('/') && p.startsWith(pre)))
+      list.append(el('div', 'more', 'Inside ignored folders, only the ones you’ve opened are searched.'));
+  }
+  if (!all.length && !changed.length && !ign.length) list.append(el('div', 'empty', browse.dir ? 'Nothing matches in this folder.' : 'Nothing matches.'));
 }
 
 // Go to a folder: going down opens it at its top; going back up returns to where it was left.
@@ -888,6 +937,7 @@ function goDir(dir) {
   browse.scroll[scrollKey()] = box.scrollTop;
   const up = !dir || browse.dir.startsWith(dir + '/');
   browse.dir = dir;
+  if (dir && showIgnored && insideIgnored(dir) && repo.dirs.has(dir + '/')) loadDir(dir + '/');   // shown as last read, then refreshed
   renderFiles();
   box.scrollTop = up ? (browse.scroll[dir] || 0) : 0;
 }
@@ -926,8 +976,11 @@ function changedSection(list) {
 }
 
 // The folder shown: its folders (with how many files each holds, and how many changed), then its files.
+const order = (a, b) => a.localeCompare(b, undefined, { numeric: true });   // file2 before file10, as Finder sorts
+
 function folderListing(list) {
   const pre = browse.dir ? browse.dir + '/' : '';
+  if (browse.dir && showIgnored && insideIgnored(browse.dir)) return ignoredListing(list, pre);
   const dirs = new Map(), files = [];
   for (const p of repo.files) {
     if (!p.startsWith(pre)) continue;
@@ -935,23 +988,36 @@ function folderListing(list) {
     if (cut < 0) files.push(rest);
     else { const d = rest.slice(0, cut); dirs.set(d, (dirs.get(d) || 0) + 1); }
   }
-  if (browse.dir && !dirs.size && !files.length) { browse.dir = browse.dir.includes('/') ? browse.dir.slice(0, browse.dir.lastIndexOf('/')) : ''; return renderFiles(); }   // gone since: show its parent
+  // What git ignores here (with Ignored on): files, folders it ignores whole, and folders that
+  // hold ignored files deeper down (listed as ordinary folders, even if git tracks nothing in them).
+  const ignDirs = [], ignFiles = [];
+  if (showIgnored) for (const e of repo.ignored) {
+    if (!e.startsWith(pre)) continue;
+    const rest = e.slice(pre.length), cut = rest.indexOf('/');
+    if (cut < 0) ignFiles.push(rest);
+    else if (cut === rest.length - 1) { if (!dirs.has(rest.slice(0, -1))) ignDirs.push(rest.slice(0, -1)); }
+    else if (!dirs.has(rest.slice(0, cut))) dirs.set(rest.slice(0, cut), 0);
+  }
+  if (browse.dir && !dirs.size && !files.length && !ignDirs.length && !ignFiles.length) { browse.dir = browse.dir.includes('/') ? browse.dir.slice(0, browse.dir.lastIndexOf('/')) : ''; return renderFiles(); }   // gone since: show its parent
   const byPath = new Map(repo.changes.map(f => [f.path, f]));
-  const order = (a, b) => a.localeCompare(b, undefined, { numeric: true });   // file2 before file10, as Finder sorts
-  if (dirs.size || files.length) list.append(el('div', 'sect', browse.dir ? 'In this folder' : 'All files'));
-  for (const d of [...dirs.keys()].sort(order)) {
+  if (dirs.size || files.length || ignDirs.length || ignFiles.length) list.append(el('div', 'sect', browse.dir ? 'In this folder' : 'All files'));
+  const rows = [...[...dirs.keys()].map(d => [d, false]), ...ignDirs.map(d => [d, true])].sort((a, b) => order(a[0], b[0]));
+  for (const [d, ignored] of rows) {
+    if (ignored) { list.append(ignRow(d, pre + d + '/', true)); continue; }
     const b = el('button', 'chg fitem dir');
     b.insertAdjacentHTML('beforeend', ICONS.folder);
     const meta = el('span', 'meta');
     const n = repo.changes.filter(f => f.path.startsWith(pre + d + '/')).length;
     if (n) meta.append(el('span', 'changed', '● ' + n));
-    meta.append(dirs.get(d) + (dirs.get(d) === 1 ? ' file' : ' files'));
+    meta.append(dirs.get(d) ? dirs.get(d) + (dirs.get(d) === 1 ? ' file' : ' files') : 'ignored files');
     b.append(el('span', 'fname', d), meta);
     b.setAttribute('aria-label', d + ', folder, ' + dirs.get(d) + ' files' + (n ? ', ' + n + ' changed' : ''));
     b.onclick = () => goDir(pre + d);
     list.append(b);
   }
-  for (const name of files.sort(order)) {
+  const fileRows = [...files.map(f => [f, false]), ...ignFiles.map(f => [f, true])].sort((a, b) => order(a[0], b[0]));
+  for (const [name, ignored] of fileRows) {
+    if (ignored) { list.append(ignRow(name, pre + name, false)); continue; }
     const path = pre + name, f = byPath.get(path);
     const b = el('button', 'chg fitem');
     b.insertAdjacentHTML('beforeend', ICONS.file);
@@ -967,6 +1033,50 @@ function folderListing(list) {
     list.append(b);
   }
   if (!browse.dir && repo.more) list.append(el('div', 'more', 'The list holds the first ' + repo.files.length + ' files; ' + repo.more + ' more aren’t listed.'));
+  if (!browse.dir && showIgnored && repo.ignoredMore) list.append(el('div', 'more', repo.ignoredMore + ' more ignored entries aren’t listed.'));
+}
+
+// insideIgnored: a folder (path from the top) whose contents come from reading it (/api/dir), not
+// from the lists: one git ignores whole, or within one, or any folder when there's no git.
+function insideIgnored(dir) {
+  if (repo.plain) return !!dir;
+  return repo.ignored.some(e => e.endsWith('/') && (dir + '/').startsWith(e));
+}
+
+// A file or folder git ignores, dimmed and marked (unmarked in a folder without git, where it's
+// everything). Opening its file asks you to confirm it's you.
+function ignRow(name, path, isDir) {
+  const b = el('button', 'chg fitem' + (repo.plain ? '' : ' ign') + (isDir ? ' dir' : ''));
+  b.insertAdjacentHTML('beforeend', isDir ? ICONS.folder : ICONS.file);
+  const meta = el('span', 'meta');
+  if (!repo.plain) meta.append(el('span', 'ignTag', 'ignored'));
+  b.append(el('span', 'fname', name), meta);
+  b.setAttribute('aria-label', name + (isDir ? ', folder' : '') + (repo.plain ? '' : ', ignored by git'));
+  b.onclick = () => isDir ? goDir(path.replace(/\/$/, '')) : openFile(path, 'file', true);
+  return b;
+}
+
+// The folder shown, inside an ignored one: read from the machine when opened (that folder alone).
+function ignoredListing(list, pre) {
+  const got = repo.dirs.get(pre);
+  if (!got) { list.append(el('div', 'empty', 'Reading this folder…')); loadDir(pre); return; }
+  if (got.error) { list.append(el('div', 'empty', got.error)); return; }
+  const ents = got.entries.map(p => [p.slice(pre.length).replace(/\/$/, ''), p, p.endsWith('/')]);
+  if (!ents.length) { list.append(el('div', 'empty', 'This folder is empty.')); return; }
+  list.append(el('div', 'sect', repo.plain ? 'In this folder' : 'In this folder · ignored by git'));
+  for (const [name, p, isDir] of ents.filter(e => e[2]).sort((a, b) => order(a[0], b[0]))) list.append(ignRow(name, p, true));
+  for (const [name, p, isDir] of ents.filter(e => !e[2]).sort((a, b) => order(a[0], b[0]))) list.append(ignRow(name, p, false));
+  if (got.more) list.append(el('div', 'more', 'Only the first ' + got.entries.length + ' entries are listed.'));
+}
+
+async function loadDir(key) {
+  const id = current;
+  try {
+    const d = await api('/api/dir?' + q('id', id) + '&ignored=1&' + q('path', key));
+    if (id !== current) return;
+    repo.dirs.set(key, { entries: d.entries || [], more: !!d.more });
+  } catch (e) { if (id !== current) return; repo.dirs.set(key, { error: e.message }); }
+  if (pane === 'changes' && diffPath === null && (browse.dir + '/' === key)) renderFiles();
 }
 
 // The repo's name, its web link and the README's opening line, when the machine found them.
@@ -987,8 +1097,11 @@ function aboutRepo(list) {
 
 // One file: "file" (its contents) or "diff" (what changed since the last commit). Each opening
 // has a number (opening), so a slow answer to an earlier one (File, then Changes, quickly) is dropped.
-async function openFile(path, mode) {
+// ign: a file git ignores ("Show ignored"): opening it asks you to confirm it's you, and its
+// contents blur when left alone (startVeil).
+async function openFile(path, mode, ign) {
   if (diffPath === null) browse.scroll[scrollKey()] = $('#changes').scrollTop;   // from a list: remember where
+  stopVeil();
   diffPath = path;
   const mine = ++opening, id = current, still = () => mine === opening && id === current;
   const box = $('#changes'); box.replaceChildren(); box.scrollTop = 0;
@@ -996,8 +1109,15 @@ async function openFile(path, mode) {
   const head = el('div', 'head');
   const from = filesQ ? 'Search' : browse.dir ? browse.dir.slice(browse.dir.lastIndexOf('/') + 1) : 'Files';
   const back = el('button', null, '← ' + from);
-  back.onclick = () => { opening++; diffPath = null; renderFiles(); box.scrollTop = browse.scroll[scrollKey()] || 0; loadChanges(); };   // a file still loading is dropped
+  back.onclick = () => { opening++; stopVeil(); diffPath = null; renderFiles(); box.scrollTop = browse.scroll[scrollKey()] || 0; loadChanges(); };   // a file still loading is dropped
   head.append(back, el('span', 'grow', path));
+  let body = box, eye = null;   // an ignored file's contents go in a box that can blur
+  if (ign) {
+    if (!repo.plain) head.append(el('span', 'ignTag', 'ignored'));
+    eye = el('button', 'eyeBtn'); eye.type = 'button'; eye.hidden = true;
+    head.append(eye);
+    body = el('div', 'veil');
+  }
   if (change && change.status !== 'deleted' && !change.binary) {
     const seg = el('div', 'seg');
     for (const [m, label] of [['file', 'File'], ['diff', 'Changes']]) {
@@ -1008,6 +1128,7 @@ async function openFile(path, mode) {
     head.append(seg);
   }
   box.append(head);
+  if (ign) box.append(body);
   try {
     if (mode === 'diff') {
       const d = await api('/api/diff?' + q('id', id) + '&' + q('path', path));
@@ -1022,21 +1143,63 @@ async function openFile(path, mode) {
       box.append(pre);
       return;
     }
-    const f = await api('/api/file?' + q('id', id) + '&' + q('path', path));
+    const f = await api('/api/file?' + q('id', id) + '&' + q('path', path) + (ign ? '&ignored=1' : ''));
     if (!still()) return;
     if (f.missing) return box.append(el('div', 'empty', 'Deleted in the working copy.'));
     if (f.link) return box.append(el('div', 'empty', 'A symbolic link to ' + f.link + ' (not followed).'));
     if (f.binary) return box.append(el('div', 'empty', 'A binary file (' + Math.round(f.size / 1024) + ' KB).'));
     if (/\.(md|markdown)$/i.test(path)) {
-      const div = el('div', 'md'); div.innerHTML = markdown(f.text, path); box.append(div);
+      const div = el('div', 'md'); div.innerHTML = markdown(f.text, path); body.append(div);
       div.querySelectorAll('a[data-file]').forEach(a => a.onclick = e => { e.preventDefault(); openFile(a.dataset.file, 'file'); });
     } else {
       const pre = el('pre', 'src');
       pre.innerHTML = f.text.replace(/\n$/, '').split('\n').map(l => '<span>' + esc(l) + '</span>').join('');
-      box.append(pre);
+      body.append(pre);
     }
     if (f.truncated) box.append(el('div', 'more', 'Showing the first ' + Math.round(f.text.length / 1024) + ' KB of ' + Math.round(f.size / 1024) + ' KB.'));
+    if (ign) startVeil(body, eye);
   } catch (e) { if (still()) box.append(el('div', 'empty', e.message)); }
+}
+
+// An ignored file's contents, once shown: blurred after a minute without a touch, key or scroll,
+// and at once when the page goes to the background (a phone's app switcher keeps a picture of the
+// page as you leave it). The eye shows them again, after checking for a step-up: within its
+// 5 minutes at once, after that it asks again. It also blurs them on request.
+const VEIL_AFTER = 60000;
+let veil = null;
+function stopVeil() { if (veil) { veil.stop(); veil = null; } }
+function startVeil(body, eye) {
+  stopVeil();
+  let timer = 0;
+  const show = covered => {
+    body.classList.toggle('veiled', covered);
+    eye.hidden = false;
+    eye.innerHTML = (covered ? ICONS.eye : ICONS.eyeOff) + '<span>' + (covered ? 'Show' : 'Hide') + '</span>';
+    eye.setAttribute('aria-label', covered ? 'Show the file’s contents' : 'Hide the file’s contents');
+    clearTimeout(timer);
+    if (!covered) timer = setTimeout(() => show(true), VEIL_AFTER);
+  };
+  const touched = () => { if (!body.classList.contains('veiled')) show(false); };   // restarts the minute
+  const away = () => { if (document.hidden) show(true); };
+  const cover = () => show(true);
+  const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
+  for (const e of events) addEventListener(e, touched, { capture: true, passive: true });
+  $('#changes').addEventListener('scroll', touched, { passive: true });
+  document.addEventListener('visibilitychange', away);
+  addEventListener('pagehide', cover);
+  eye.onclick = async () => {
+    if (!body.classList.contains('veiled')) return show(true);
+    try { await api('/api/stepup/check'); } catch (e) { toast(e.message, true); return; }
+    if (veil && veil.body === body) show(false);
+  };
+  show(false);
+  veil = { body, stop() {
+    clearTimeout(timer);
+    for (const e of events) removeEventListener(e, touched, { capture: true });
+    $('#changes').removeEventListener('scroll', touched);
+    document.removeEventListener('visibilitychange', away);
+    removeEventListener('pagehide', cover);
+  } };
 }
 
 // A small Markdown reader: ATX headings (# …), paragraphs, lists, quotes, ``` code blocks, tables,

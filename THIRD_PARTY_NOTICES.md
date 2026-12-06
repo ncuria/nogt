@@ -3,7 +3,7 @@
 nogt is MIT-licensed (LICENSE). It includes the software below, under these licenses.
 
 ## Lucide icons
-The UI's icons (`ui/index.html`, `ui/machines.html`) are inline SVG copies of icons from [Lucide](https://lucide.dev): `layout-list`, `list`, `layout-grid`, `monitor`, `bell`, `bell-off`, `terminal`, `file-text`, `external-link`, `trash-2`, `folder`, `file`, `chevron-right`, `chevron-down`, `x` and `settings`.
+The UI's icons (`ui/index.html`, `ui/machines.html`) are inline SVG copies of icons from [Lucide](https://lucide.dev): `layout-list`, `list`, `layout-grid`, `monitor`, `bell`, `bell-off`, `terminal`, `file-text`, `external-link`, `trash-2`, `folder`, `file`, `chevron-right`, `chevron-down`, `x`, `settings`, `eye` and `eye-off`.
 
 ```
 ISC License
