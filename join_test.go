@@ -1340,8 +1340,11 @@ func TestJoinFileHandover(t *testing.T) {
 		}
 		cancel()
 		<-done
-		if _, ok := joinRunningHere(); ok {
-			t.Error("once it stops, nothing is running")
-		}
+		// Shortly, not at once: a subprocess the server starts meanwhile holds a copy of every open
+		// file, the lock's included, from its fork until its exec.
+		waitFor(t, "nothing to be running once it stops", 5*time.Second, func() bool {
+			_, ok := joinRunningHere()
+			return !ok
+		})
 	}
 }
