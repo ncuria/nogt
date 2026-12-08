@@ -74,7 +74,25 @@ type Driver struct {
 	done  chan struct{} // closed when this serve process is dropped, so its reader goroutine ends
 	seq   int
 	shut  bool // Close was called: no serve process is started again
+
+	// While the terminal app doesn't answer (a read timed out), reads aren't sent at all until
+	// quietUntil, a wait that doubles from minQuiet to maxQuiet: a hung app gains nothing from a
+	// queue of requests, and each new one would only wait out its own timeout. See Call.
+	qmu         sync.Mutex
+	quietUntil  time.Time
+	quietFor    time.Duration
+	stuckSince  time.Time
+	lastSlowLog time.Time
 }
+
+const (
+	minQuiet  = 30 * time.Second
+	maxQuiet  = 5 * time.Minute
+	slowAfter = 2 * time.Second // a call that took longer is logged (at most once a minute)
+)
+
+// errNotAnswering: reads are paused while the terminal app doesn't answer.
+var errNotAnswering = errors.New("the terminal app isn’t answering; nogt asks again now and then")
 
 // None is the driver of a hub-only machine: no sessions of its own.
 func None() *Driver { return &Driver{Name: "none", Caps: Capabilities{Driver: "none"}} }
@@ -293,15 +311,70 @@ func (d *Driver) serveCall(stdin *string, timeout time.Duration, args []string) 
 // readOnly: the driver commands that only look, and so may be tried a second time.
 var readOnly = map[string]bool{"capabilities": true, "list": true, "read": true, "host": true}
 
-// Call prefers serve mode. A read falls back to a one-shot process on transport problems.
+// Call prefers serve mode. A read falls back to a one-shot process on transport problems. While
+// the terminal app doesn't answer, reads wait (see quietUntil); anything else is still tried,
+// since a person asked for it.
 func (d *Driver) Call(stdin *string, args ...string) (json.RawMessage, error) {
-	timeout := cmp.Or(d.Timeout, 20*time.Second)
 	if d.Name == "none" {
 		if len(args) > 0 && args[0] == "list" {
 			return json.RawMessage("[]"), nil
 		}
 		return nil, &Error{"this machine is hub-only (no terminal driver)"}
 	}
+	read := len(args) > 0 && readOnly[args[0]]
+	if read && d.quiet() {
+		return nil, errNotAnswering
+	}
+	t0 := time.Now()
+	raw, err := d.call(stdin, args)
+	if read {
+		d.noteAnswer(err, time.Since(t0))
+	}
+	if took := time.Since(t0); err == nil && took > slowAfter {
+		d.qmu.Lock()
+		if time.Since(d.lastSlowLog) > time.Minute {
+			d.lastSlowLog = time.Now()
+			d.logf("driver: %s took %.1f s", args[0], took.Seconds())
+		}
+		d.qmu.Unlock()
+	}
+	return raw, err
+}
+
+// quiet: reads are paused, the terminal app having stopped answering.
+func (d *Driver) quiet() bool {
+	d.qmu.Lock()
+	defer d.qmu.Unlock()
+	return time.Now().Before(d.quietUntil)
+}
+
+// noteAnswer: a read that timed out starts or lengthens the pause; one that answered ends it.
+func (d *Driver) noteAnswer(err error, took time.Duration) {
+	d.qmu.Lock()
+	defer d.qmu.Unlock()
+	if err == nil || !timedOut(err) {
+		if !d.stuckSince.IsZero() {
+			d.logf("driver: answering again, after %s without", time.Since(d.stuckSince).Round(time.Second))
+		}
+		d.stuckSince, d.quietFor, d.quietUntil = time.Time{}, 0, time.Time{}
+		return
+	}
+	if d.stuckSince.IsZero() {
+		d.stuckSince = time.Now().Add(-took)
+	}
+	d.quietFor = min(max(2*d.quietFor, minQuiet), maxQuiet)
+	d.quietUntil = time.Now().Add(d.quietFor)
+	d.logf("driver: no answer in %.0f s; asking again in %s", took.Seconds(), d.quietFor)
+}
+
+// timedOut: the driver (and so, most likely, the terminal app behind it) gave no answer in time.
+func timedOut(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "timed out") || strings.Contains(msg, "did not answer") || strings.Contains(msg, "did not take")
+}
+
+func (d *Driver) call(stdin *string, args []string) (json.RawMessage, error) {
+	timeout := cmp.Or(d.Timeout, 20*time.Second)
 	if d.Caps.Serve {
 		raw, err := d.serveCall(stdin, timeout, args)
 		var de *Error

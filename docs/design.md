@@ -49,7 +49,7 @@ serve                  JSON lines: {"id","cmd","args","stdin"} -> {"id","ok","re
 ```
 - **`version` is the contract's version,** now 1. The core refuses a driver that reports any other, rather than half-understand it.
 - **`id` belongs to the driver:** a tty name on macOS, a pid on Windows, a pane id in tmux. The core qualifies it as `machine:id`.
-- **The core always uses `serve` mode** when the driver offers it. Starting a process per request costs about 120 ms; a running driver answers in roughly 10–30 ms. The core restarts a driver that dies or hangs. A read that fails in serve mode is tried once more as a process of its own; input never is, since it may have been typed already.
+- **The core always uses `serve` mode** when the driver offers it. Starting a process per request costs about 120 ms; a running driver answers in roughly 10–30 ms. The core restarts a driver that dies or hangs. A read that fails in serve mode is tried once more as a process of its own; input never is, since it may have been typed already. When a read gets no answer at all, the terminal app has most likely stopped responding. Further requests can't help it and would only queue behind the stuck one, so reads pause for 30 seconds, doubling to at most 5 minutes, until one is answered; input a person sends is still tried. A call that takes over 2 seconds is logged (at most once a minute).
 
 ### 3.1 macOS: `terminal-app` (JXA)
 - **Discovery:**
