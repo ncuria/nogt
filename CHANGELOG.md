@@ -2,7 +2,7 @@
 
 All notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.2.1 (2026-12-08)
 
 ### Changed
 - **When Terminal stops responding,** nogt pauses its requests to it, waiting 30 seconds and then longer, up to 5 minutes, instead of trying again every 40 seconds, and says so in its log. Slow answers from Terminal are logged too.
