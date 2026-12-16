@@ -23,7 +23,12 @@ const T = Application('Terminal');
 // Terminal appends Return to every `do script`, so each key arrives as "key, then Return".
 // Right/Left/Tab are therefore "move to the next field and press Enter there", which is what a
 // form's Submit tab needs; plain arrow navigation inside a list is not possible with this driver.
-const KEYS = { '1': '1', '2': '2', '3': '3', Esc: '\x1b', Return: '', 'Shift+Tab': '\x1b[Z', 'Ctrl+C': '\x03',
+// A number chooses that option of the menu on screen: Down to it, then the Return Terminal adds.
+// Typing the digit would choose it and move on, and that Return would then answer whatever came
+// next (the next question of a multi-question prompt). Claude's menus start on option 1.
+const DOWN = '\x1b[B';
+const KEYS = { '1': '', '2': DOWN, '3': DOWN.repeat(2), '4': DOWN.repeat(3), '5': DOWN.repeat(4),
+               Esc: '\x1b', Return: '', 'Shift+Tab': '\x1b[Z', 'Ctrl+C': '\x03',
                Tab: '\t', Right: '\x1b[C', Left: '\x1b[D' };
 const CAPABILITIES = {
   driver: 'terminal-app', version: 1, keys: Object.keys(KEYS),
