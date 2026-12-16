@@ -616,7 +616,7 @@ function renderKeys(machine) {
     if (INTERRUPT.includes(k) && !box.querySelector('.gap')) box.append(el('span', 'gap'));
     const label = (LABELS[k] || k) + (addsReturn && ['Right', 'Left', 'Tab'].includes(k) ? '⏎' : '');
     const b = el('button', null, label);
-    b.title = addsReturn && k !== 'Return' ? k + ' (followed by Return)' : k;
+    b.title = addsReturn && /^\d$/.test(k) ? 'Choose option ' + k : addsReturn && k !== 'Return' ? k + ' (followed by Return)' : k;
     b.setAttribute('aria-label', 'Send ' + b.title);
     b.onclick = () => sendKeys(k);
     box.append(b);
