@@ -2,6 +2,14 @@
 
 All notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+- **macOS: number keys in Claude's multi-question prompts** answered two questions at once: the number chose its option and moved on, and the Return Terminal adds answered the next one. A number now chooses its option without that.
+
+### Added
+- **Keys 4 and 5,** for prompts with more options.
+
 ## 0.2.1 (2026-12-08)
 
 ### Changed
