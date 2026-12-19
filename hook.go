@@ -251,15 +251,22 @@ func recordHook(r io.Reader) error {
 	}
 	// Only the fields needed for status; PostToolUse payloads can be huge.
 	var p struct {
-		Event   string `json:"hook_event_name"`
-		Session string `json:"session_id"`
-		Cwd     string `json:"cwd"`
-		NType   string `json:"notification_type"`
-		Message string `json:"message"`
-		Tool    string `json:"tool_name"`
+		Event   string          `json:"hook_event_name"`
+		Session string          `json:"session_id"`
+		Cwd     string          `json:"cwd"`
+		NType   string          `json:"notification_type"`
+		Message string          `json:"message"`
+		Tool    string          `json:"tool_name"`
+		Input   json.RawMessage `json:"tool_input"`
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return err
+	}
+	// Claude's multi-question prompt: its questions are kept, for guided answers (answer.go).
+	// Nothing else's input is: it can be large, and status doesn't need it.
+	var input any
+	if p.Event == "PreToolUse" && p.Tool == askTool && len(p.Input) > 0 && len(p.Input) <= maxAskInput {
+		input = string(p.Input)
 	}
 	detail := p.Message
 	if detail == "" {
@@ -286,8 +293,8 @@ func recordHook(r io.Reader) error {
 	for i, x := range pids {
 		strs[i] = fmt.Sprint(x)
 	}
-	_, err = db.Exec(`insert into events(ts, tty, pids, event, session_id, cwd, detail) values(?,?,?,?,?,?,?)`,
-		float64(time.Now().UnixNano())/1e9, tty, ","+strings.Join(strs, ",")+",", p.Event, p.Session, p.Cwd, detail)
+	_, err = db.Exec(`insert into events(ts, tty, pids, event, session_id, cwd, detail, input) values(?,?,?,?,?,?,?,?)`,
+		float64(time.Now().UnixNano())/1e9, tty, ","+strings.Join(strs, ",")+",", p.Event, p.Session, p.Cwd, detail, input)
 	return err
 }
 
@@ -334,6 +341,11 @@ func prepareHookDB(db *sql.DB) error {
 		create index if not exists events_ts on events(ts);
 		create index if not exists events_session on events(session_id, id);
 		pragma user_version = 1;`); err != nil {
+			return err
+		}
+	}
+	if v < 2 { // a question prompt's input (see recordHook)
+		if _, err := db.Exec(`alter table events add column input text; pragma user_version = 2;`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return err
 		}
 	}

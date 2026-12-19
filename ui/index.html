@@ -169,6 +169,23 @@
   .keys { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0; }
   .keys button { font: 13px var(--mono); min-width: var(--tap); min-height: var(--tap); padding: .45rem .6rem; }
   .keys .gap { flex: 1 0 .8rem; }   /* Esc and Ctrl+C sit apart from the keys that answer Claude */
+  /* Guided answers: a bar while Claude's multi-question prompt waits, and its form. */
+  .askbar { display: flex; align-items: center; gap: .6rem; margin: .4rem 0 0; padding: .5rem .7rem; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  .askbar span { flex: 1; min-width: 0; color: var(--mute); font-size: .9rem; }
+  dialog.ask { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); padding: 1rem 1.1rem; width: min(30rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 2rem); }
+  dialog.ask::backdrop { background: rgb(0 0 0 / .35); }
+  dialog.ask h2 { margin: 0 0 .6rem; font-size: 1.05rem; font-weight: 600; text-transform: none; letter-spacing: normal; color: var(--fg); }
+  dialog.ask fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
+  dialog.ask legend { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); font-weight: 600; padding: 0; }
+  dialog.ask .q { margin: .15rem 0 .45rem; font-weight: 600; }
+  dialog.ask label.opt { display: grid; grid-template-columns: auto 1fr; gap: .1rem .55rem; align-items: start; padding: .45rem .5rem; border: 1px solid var(--line); border-radius: 8px; margin-bottom: .35rem; cursor: pointer; }
+  dialog.ask label.opt:has(input:checked) { border-color: var(--fg); }
+  dialog.ask label.opt input[type=radio], dialog.ask label.opt input[type=checkbox] { margin: .2rem 0 0; min-height: 0; }   /* the whole row is the tap target */
+  dialog.ask .desc { grid-column: 2; color: var(--mute); font-size: .85rem; }
+  dialog.ask .othertext { width: 100%; padding: .3rem .45rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+  dialog.ask .err { color: var(--red); font-size: .85rem; min-height: 1.2em; margin: .2rem 0 .5rem; }
+  dialog.ask .row { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; }
+  dialog.ask .row .left { margin-right: auto; }
   textarea { width: 100%; font: 16px/1.4 system-ui, sans-serif; border-radius: 10px; padding: .6rem .7rem; resize: none; min-height: var(--tap); max-height: 10rem; }
   .compose { display: flex; gap: .5rem; align-items: flex-end; margin-top: .4rem; }
   .compose textarea { flex: 1; }
@@ -234,6 +251,7 @@
     <pre id="out" role="tabpanel" aria-labelledby="tabTerminal"></pre>
     <div id="changes" role="tabpanel" aria-labelledby="tabFiles" hidden></div>
     <button id="jump">↓ latest</button>
+    <div class="askbar" id="ask" hidden></div>
     <div class="keys" id="keys"></div>
     <div class="compose">
       <textarea id="text" rows="1" placeholder="Message this session…" aria-label="Message to this session"></textarea>
@@ -641,6 +659,84 @@ function sessionHeader() {
   const s = sessions.find(x => x.id === current);
   $('#title').textContent = s ? folder(s) : current;
   $('#dsub').textContent = s ? [s.machine, s.cwd, s.branch, s.local_id, s.offline ? 'offline' : LABEL[s.status] || s.status].filter(Boolean).join(' · ') : current;
+  updateAsk(s);
+}
+
+// Guided answers (answer.go): while Claude's multi-question prompt waits in this session, a bar
+// above the keys offers a form for it. nogt then types the answers into the prompt itself, step
+// by step, checking the screen, and submits only if the prompt's own summary matches.
+let askDlg = null;
+function updateAsk(s) {
+  const box = $('#ask'), m = s && machines[s.machine];
+  const qs = s && s.question && Array.isArray(s.question.questions) ? s.question.questions : null;
+  const show = !!(qs && qs.length && m && m.answers && !s.offline);
+  box.hidden = !show;
+  if (!show) { box.dataset.key = ''; if (askDlg) askDlg.close(); return; }
+  const key = s.id + '@' + s.pid + ':' + qs.map(q => q.question).join('|');
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  const b = el('button', 'primary', 'Answer');
+  b.onclick = () => openAsk(s, qs);
+  box.replaceChildren(el('span', null, 'Claude is asking ' + (qs.length === 1 ? 'a question' : qs.length + ' questions') + '.'), b);
+}
+
+function openAsk(s, qs) {
+  if (askDlg) askDlg.close();
+  const d = el('dialog', 'ask'), f = el('form');
+  askDlg = d;
+  f.append(el('h2', null, 'Claude’s questions'));
+  qs.forEach((q, i) => {
+    const fs = el('fieldset');
+    fs.append(el('legend', null, q.header || 'Question ' + (i + 1)), el('p', 'q', q.question));
+    for (const o of q.options || []) {
+      const lab = el('label', 'opt'), inp = el('input');
+      inp.type = q.multiSelect ? 'checkbox' : 'radio'; inp.name = 'q' + i; inp.value = o.label;
+      lab.append(inp, el('span', null, o.label));
+      if (o.description) lab.append(el('span', 'desc', o.description));
+      fs.append(lab);
+    }
+    if (!q.multiSelect) {   // the prompt's own "Type something else"
+      const lab = el('label', 'opt'), inp = el('input'), txt = el('input', 'othertext');
+      inp.type = 'radio'; inp.name = 'q' + i; inp.value = '';
+      txt.type = 'text'; txt.placeholder = 'Type something else'; txt.dataset.q = i;
+      txt.onfocus = () => { inp.checked = true; };
+      lab.append(inp, txt);
+      fs.append(lab);
+    }
+    f.append(fs);
+  });
+  const err = el('div', 'err'); err.setAttribute('role', 'alert');
+  const row = el('div', 'row');
+  const stop = el('button', 'left', 'Cancel questions'); stop.type = 'button';
+  const close = el('button', null, 'Close'); close.type = 'button';
+  const go = el('button', 'primary', 'Submit');
+  row.append(stop, close, go);
+  f.append(err, row);
+  d.append(f); document.body.append(d);
+  d.addEventListener('close', () => { d.remove(); if (askDlg === d) askDlg = null; });
+  close.onclick = () => d.close();
+  const busy = on => { for (const b of [stop, close, go]) b.disabled = on; go.textContent = on ? 'Typing the answers…' : 'Submit'; };
+  const send = async body => {
+    busy(true); err.textContent = '';
+    try { await api('/api/answer', { id: s.id, pid: s.pid, ...body }); d.close(); toast(body.cancel ? 'Cancelled.' : 'Answered.'); loadList(); loadTail(); }
+    catch (e) { err.textContent = e.message; busy(false); }
+  };
+  stop.onclick = () => { if (confirm('Cancel Claude’s questions without answering them?')) send({ cancel: true }); };
+  f.onsubmit = e => {
+    e.preventDefault();
+    const answers = [];
+    for (let i = 0; i < qs.length; i++) {
+      const picked = [...f.querySelectorAll('input[name="q' + i + '"]:checked')];
+      if (qs[i].multiSelect) { answers.push({ choose: picked.map(x => x.value) }); continue; }
+      if (!picked.length) { err.textContent = 'Choose an answer for: ' + qs[i].question; return; }
+      if (picked[0].value) { answers.push({ choose: [picked[0].value] }); continue; }
+      const text = f.querySelector('input.othertext[data-q="' + i + '"]').value.trim();
+      if (!text) { err.textContent = 'Type your answer for: ' + qs[i].question; return; }
+      answers.push({ text });
+    }
+    send({ answers });
+  };
+  d.showModal();
 }
 
 // every: run fn now and again ms after each run ends, never two at once (a screen read through

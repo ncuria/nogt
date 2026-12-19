@@ -40,6 +40,7 @@ type Capabilities struct {
 	StealsFocus    bool     `json:"steals_focus"`
 	Serve          bool     `json:"serve"`
 	KeysAddReturn  bool     `json:"keys_add_return"`
+	Seq            bool     `json:"seq,omitempty"` // `seq <id> <key>...`: Up, Down and Right presses in one send, then the Return it adds
 }
 
 // Session is one entry of the driver's `list` answer.

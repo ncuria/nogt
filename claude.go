@@ -5,6 +5,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"regexp"
@@ -114,6 +115,7 @@ var hookStatusOf = map[string]string{
 
 type hookEvent struct {
 	Event, Detail, SessionID, Pids string
+	Question                       string // a question prompt's input, while it's pending (see hookEvents)
 	ID                             int64
 	TS                             float64
 }
@@ -182,8 +184,9 @@ func hookEvents() []hookEvent {
 
 	// The newest event per session: SQLite returns the other (bare) columns from the row where
 	// max(id) is found. That's documented SQLite behavior, not an accident.
+	since := time.Now().Unix() - 7*86400
 	rows, err := db.Query(`select event, coalesce(detail,''), coalesce(session_id,''), coalesce(pids,''), max(id), coalesce(ts,0)
-		from events where ts > ? and pids is not null group by session_id`, time.Now().Unix()-7*86400)
+		from events where ts > ? and pids is not null group by session_id`, since)
 	if err != nil {
 		noteHookRead(err)
 		return nil
@@ -197,6 +200,26 @@ func hookEvents() []hookEvent {
 		}
 	}
 	noteHookRead(rows.Err())
+	// A question prompt is pending while its PreToolUse is the session's newest event other than
+	// a notification: Claude notifies ("needs your permission") while its prompt waits. (A database
+	// no hook has written since nogt learned to keep question input has no input column: none.)
+	q, err := db.Query(`select coalesce(session_id,''), event, coalesce(detail,''), coalesce(input,''), max(id)
+		from events where ts > ? and pids is not null and event != 'Notification' group by session_id`, since)
+	if err != nil {
+		return out
+	}
+	defer q.Close()
+	pending := map[string]string{}
+	for q.Next() {
+		var sid, ev, detail, input string
+		var id int64
+		if q.Scan(&sid, &ev, &detail, &input, &id) == nil && ev == "PreToolUse" && detail == askTool && input != "" {
+			pending[sid] = input
+		}
+	}
+	for i := range out {
+		out[i].Question = pending[out[i].SessionID]
+	}
 	return out
 }
 
@@ -225,6 +248,30 @@ func lastActive(status string, output, input, hook, seenRunning int64) int64 {
 		t = max(t, output)
 	}
 	return t
+}
+
+// newestHook: the newest event whose process chain contains this pid, or nil.
+func newestHook(pid int, events []hookEvent) *hookEvent {
+	if pid <= 0 {
+		return nil
+	}
+	needle := fmt.Sprintf(",%d,", pid)
+	var best *hookEvent
+	for i := range events {
+		if strings.Contains(events[i].Pids, needle) && (best == nil || events[i].ID > best.ID) {
+			best = &events[i]
+		}
+	}
+	return best
+}
+
+// pendingQuestion: the questions of the multi-question prompt this session's Claude is showing:
+// started, and not yet answered (see hookEvents).
+func pendingQuestion(pid int, events []hookEvent) json.RawMessage {
+	if e := newestHook(pid, events); e != nil && e.Question != "" {
+		return json.RawMessage(e.Question)
+	}
+	return nil
 }
 
 // hookStatus: status from the newest event whose process chain contains this session's pid.
