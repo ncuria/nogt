@@ -8,6 +8,7 @@ All notable changes, newest first. The format follows [Keep a Changelog](https:/
 - **macOS: number keys in Claude's multi-question prompts** answered two questions at once: the number chose its option and moved on, and the Return Terminal adds answered the next one. A number now chooses its option without that.
 
 ### Added
+- **Answering Claude's multiple-choice questions from the phone.** When Claude asks several at once, **Answer** opens them as a form, with each option's description and a field for your own answer. nogt types the answers into Claude's prompt, checking the screen as it goes, and submits once the prompt's own summary matches; **Cancel questions** declines them. The terminal shows the prompt as usual meanwhile. Needs the hooks.
 - **Keys 4 and 5,** for prompts with more options.
 
 ## 0.2.1 (2026-12-08)
