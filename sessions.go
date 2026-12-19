@@ -47,6 +47,7 @@ type Machine struct {
 	Arch          string        `json:"arch,omitempty"`
 	Keys          []string      `json:"keys,omitempty"`
 	KeysAddReturn bool          `json:"keys_add_return,omitempty"`
+	Answers       bool          `json:"answers,omitempty"` // its nogt can type guided answers (answer.go)
 	Online        bool          `json:"online"`
 	Hub           bool          `json:"hub,omitempty"`          // the machine serving this page
 	Container     bool          `json:"container,omitempty"`    // runs from a container image: updated by replacing the image
@@ -95,7 +96,8 @@ type Sessions struct {
 	runMu        sync.Mutex
 	seenRunning  map[string]int64 // local id@pid -> last time a refresh saw it running
 
-	esc escGate // input on this machine: the Esc rule
+	esc      escGate    // input on this machine: the Esc rule
+	answerMu sync.Mutex // guided answers on this machine, one at a time (answer.go)
 
 	watchers             // whether someone is looking: how fresh screens are kept
 	updateTracker        // on a hub: the updates it has sent
@@ -214,6 +216,13 @@ func (s *Sessions) local() ([]fleet.Session, error) {
 		if st == "" || (st == fleet.StatusNeedsApproval && d.Tail != "" && screenStatus(d.Tail) != fleet.StatusNeedsApproval) {
 			st, src = screenStatus(d.Tail), "screen"
 		}
+		question := pendingQuestion(d.Pid, events)
+		if question != nil && !askOnScreen(question, d.Tail) {
+			question = nil // answered or cancelled already (a cancel sends no hook event), or not drawn yet
+		}
+		if question != nil { // Claude is asking: its hook says "running" (a tool started), but it waits on you
+			st, src = fleet.StatusWaiting, "hook"
+		}
 		run := d.ID + "@" + fmt.Sprint(d.Pid) // per Claude, not per terminal: a reused tty starts afresh
 		present[run] = true
 		s.runMu.Lock()
@@ -227,6 +236,7 @@ func (s *Sessions) local() ([]fleet.Session, error) {
 			Cwd: tildify(d.Cwd), Title: d.Title, Branch: s.branch.Get(d.Cwd),
 			Status: st, StatusSrc: src, Preview: preview(d.Tail, 14),
 			LastActive: lastActive(st, d.LastOutput, d.LastInput, lastHookTime(d.Pid, events), seen), LastInput: d.LastInput,
+			Question: question,
 		})
 		tails[d.ID] = d.Tail
 		cwds[d.ID] = d.Cwd
@@ -400,12 +410,12 @@ func (s *Sessions) machines() []Machine {
 	localErr := s.localErr
 	s.mu.Unlock()
 	out := []Machine{{Name: s.machine, Version: s.version, OS: runtime.GOOS, Arch: runtime.GOARCH, Online: localErr == "", Hub: true, Container: inContainer(), Unsupervised: !supervised() && !inContainer(), UpdateErr: lastUpdateError(),
-		Driver: s.driver.Caps.Driver, Keys: s.driver.Caps.Keys, KeysAddReturn: s.driver.Caps.KeysAddReturn, Sessions: n, Error: localErr}}
+		Driver: s.driver.Caps.Driver, Keys: s.driver.Caps.Keys, KeysAddReturn: s.driver.Caps.KeysAddReturn, Answers: canAnswer(s.driver.Caps), Sessions: n, Error: localErr}}
 	for _, m := range s.remoteList() {
 		online := m.online()
 		m.mu.Lock()
 		mc := Machine{Name: m.name, Version: m.version, OS: m.os, Arch: m.arch, Online: online,
-			Keys: m.caps.Keys, KeysAddReturn: m.caps.KeysAddReturn, Driver: m.caps.Driver, UpdateErr: m.updateErr, Reconnects: m.takeovers,
+			Keys: m.caps.Keys, KeysAddReturn: m.caps.KeysAddReturn, Answers: canAnswer(m.caps), Driver: m.caps.Driver, UpdateErr: m.updateErr, Reconnects: m.takeovers,
 			Unsupervised: !m.supervised}
 		if s.joinExpires != nil {
 			mc.CodeExpires = s.joinExpires(m.name)

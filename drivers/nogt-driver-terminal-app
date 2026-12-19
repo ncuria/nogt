@@ -36,6 +36,7 @@ const CAPABILITIES = {
   keys_add_return: true,    // every key is followed by Return (the UI labels keys accordingly)
   works_locked: true, steals_focus: false,
   serve: true,              // supports the persistent JSON-lines mode
+  seq: true,                // seq <id> <key>...: moves in one send, then the Return Terminal adds
 };
 
 function sh(cmd) {
@@ -172,7 +173,7 @@ function mustBeClaude(id) {
   if (!stillClaude(id)) throw new Error('Claude is no longer running in ' + id + '; nothing was typed');
 }
 
-function send(id, text) {
+function send(id, text, single) {
   const tab = findTab(id);
   // Text stays text: line breaks and tabs, nothing else below a space, so nothing in it can end
   // the bracketed paste early and run as keystrokes. nogt strips these too; this doesn't rely on it.
@@ -183,7 +184,10 @@ function send(id, text) {
   // input as a paste, and a Return inside a paste is a newline, not "submit", so without the
   // second Return a long message would sit unsent. If the first Return (which Terminal appends to
   // the paste) did submit, the second lands on an empty prompt and does nothing.
+  // --single: no second Return. A guided answer's text box (answer.go) is submitted by the first,
+  // and a second would answer the next question; nogt checks the screen and sends one if needed.
   T.doScript('\x1b[200~' + text + '\x1b[201~', { in: tab });
+  if (single) return;
   delay(0.5);
   T.doScript('', { in: findTab(id) });
 }
@@ -192,6 +196,15 @@ function keys(id, ks) {
   ks.forEach(k => { if (!Object.prototype.hasOwnProperty.call(KEYS, k)) throw new Error('unsupported key ' + k); });
   mustBeClaude(id);
   ks.forEach(k => { T.doScript(KEYS[k], { in: findTab(id) }); delay(0.05); });
+}
+
+// seq: Up, Down and Right presses in one do script, and the Return Terminal adds after them: one
+// step of a guided answer (answer.go). Escape sequences in one send are read as separate keys.
+const SEQ = { Up: '\x1b[A', Down: DOWN, Right: '\x1b[C' };
+function seq(id, ks) {
+  ks.forEach(k => { if (!Object.prototype.hasOwnProperty.call(SEQ, k)) throw new Error('seq: unsupported key ' + k); });
+  mustBeClaude(id);
+  T.doScript(ks.map(k => SEQ[k]).join(''), { in: findTab(id) });
 }
 
 // One dispatcher for both one-shot commands and serve mode. Returns a plain object.
@@ -218,8 +231,9 @@ function dispatch(cmd, rest, input) {
     }
     case 'send':
       if (rest.includes('--no-submit')) throw new Error('this driver cannot place text without submitting');
-      send(rest[0], input()); return { ok: true };
+      send(rest[0], input(), rest.includes('--single')); return { ok: true };
     case 'keys': keys(rest[0], rest.slice(1)); return { ok: true };
+    case 'seq': seq(rest[0], rest.slice(1)); return { ok: true };
     case 'host': return { name: sh('scutil --get LocalHostName').trim(), lan_ip: lanIP() };
     case 'keep-awake':
       if (!/^\d+$/.test(rest[0] || '')) throw new Error('keep-awake needs a pid');

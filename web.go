@@ -332,6 +332,7 @@ func (sv *Server) routes() http.Handler {
 	m.Handle("POST /api/settings", sv.write(sv.settingsSet))
 	m.Handle("POST /api/send", sv.write(sv.input))
 	m.Handle("POST /api/keys", sv.write(sv.input))
+	m.Handle("POST /api/answer", sv.write(sv.answer))
 	m.Handle("POST /api/push/subscribe", sv.write(sv.pushAPI))
 	m.Handle("POST /api/push/unsubscribe", sv.write(sv.pushAPI))
 	m.Handle("POST /api/push/test", sv.write(sv.pushAPI))

@@ -45,6 +45,9 @@ type Session struct {
 	LastActive int64    `json:"last_active"`
 	LastInput  int64    `json:"last_input"`
 	Offline    bool     `json:"offline,omitempty"` // set by the hub: its machine is offline; this is how it last reported
+	// Question: the questions of a multi-question prompt Claude is showing (its AskUserQuestion
+	// tool's input, as its hook saw it), while one is waiting: for guided answers.
+	Question json.RawMessage `json:"question,omitempty"`
 }
 
 // A session's status. The page shows each as a label and colors it by the same name.
