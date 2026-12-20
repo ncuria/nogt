@@ -31,7 +31,7 @@ Run `claude` in Terminal.app or PowerShell, or `codex` in Terminal.app. nogt dis
 - **Every session at a glance:**
   - grouped by status, machine, parent folder, or recent activity;
   - "needs you" first, with a two-line preview, branch and last-active time per session, and whether it's Claude Code or Codex;
-  - search and filter chips.
+  - search and filter chips (by agent too, when both Claude Code and Codex are running).
 - **A session view:**
   - the live screen, with scrollback;
   - a message box (sending always submits);
