@@ -220,6 +220,9 @@ func (s *Sessions) local() ([]fleet.Session, error) {
 		if question != nil && !askOnScreen(question, d.Tail) {
 			question = nil // answered or cancelled already (a cancel sends no hook event), or not drawn yet
 		}
+		if rec, ok := hookAsking(d.ID); ok && strings.Contains(rec.Pids, fmt.Sprintf(",%d,", d.Pid)) {
+			question = json.RawMessage(rec.Questions) // a hook holds them for the phone: no prompt on screen yet
+		}
 		if question != nil { // Claude is asking: its hook says "running" (a tool started), but it waits on you
 			st, src = fleet.StatusWaiting, "hook"
 		}

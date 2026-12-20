@@ -478,16 +478,33 @@ func (sv *Server) answer(w http.ResponseWriter, r *http.Request) {
 		writeRaw(w, raw)
 		return
 	}
-	if !canAnswer(s.driver.Caps) {
-		writeJSON(w, 400, map[string]string{"error": "this machine's nogt can't type guided answers: update it"})
-		return
-	}
 	if b.Pid <= 0 {
 		writeJSON(w, 400, map[string]string{"error": "which Claude session? (reload the page)"})
 		return
 	}
 	if now, _ := s.liveSession(local); now != b.Pid {
 		writeJSON(w, 409, map[string]string{"error": "this terminal now runs a different Claude session; nothing was typed"})
+		return
+	}
+	// A hook holding the questions for the phone takes the answers itself (askwait.go): no typing.
+	if rec, waiting := hookAsking(local); waiting && strings.Contains(rec.Pids, fmt.Sprintf(",%d,", b.Pid)) {
+		var in askInput
+		if err := json.Unmarshal(rec.Questions, &in); err != nil || len(in.Questions) == 0 {
+			writeErr(w, badRequest{"the waiting questions can't be read"})
+			return
+		}
+		_, err := handToHook(local, in.Questions, b)
+		logf("answer %s: %s through the hook%s", local, map[bool]string{true: "cancelled", false: "answered"}[b.Cancel], errText(": failed: ", err))
+		s.invalidate()
+		if err != nil {
+			writeErr(w, badRequest{err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+		return
+	}
+	if !canAnswer(s.driver.Caps) {
+		writeJSON(w, 400, map[string]string{"error": "this machine's nogt can't type guided answers: update it"})
 		return
 	}
 	raw := pendingQuestion(b.Pid, hookEvents())

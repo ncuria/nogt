@@ -681,6 +681,7 @@ func (sv *Server) tail(w http.ResponseWriter, r *http.Request) {
 		writeRaw(w, raw)
 		return
 	}
+	noteViewed(local) // someone is looking at this session on a phone (askwait.go)
 	raw, err := sv.s.tail(local, n)
 	if err != nil {
 		writeErr(w, err)

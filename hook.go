@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -25,6 +26,9 @@ var hookEventNames = []string{"SessionStart", "UserPromptSubmit", "PreToolUse", 
 func hookMain(args []string) {
 	if len(args) > 0 {
 		switch args[0] {
+		case "--ask": // the second PreToolUse hook, for Claude's questions: maybe wait for the phone (askwait.go)
+			askHook(os.Stdin, os.Stdout)
+			os.Exit(0)
 		case "--print-config":
 			b, _ := json.MarshalIndent(map[string]any{"hooks": hookEntries()}, "", "  ")
 			fmt.Println(string(b))
@@ -112,6 +116,15 @@ func hookEntries() map[string]any {
 		}
 		hooks[e] = []any{entry}
 	}
+	// Claude's questions get a second hook, which may hold them for the phone (askwait.go), with a
+	// line telling the terminal what's happening. Not on Windows: there they stay at the terminal.
+	if runtime.GOOS != "windows" {
+		ask := hookFor(hookProgram())
+		ask["args"] = []any{"hook", "--ask"}
+		ask["timeout"] = 300
+		ask["statusMessage"] = "Answering from nogt on your phone; press any key here to answer at the terminal"
+		hooks["PreToolUse"] = append(hooks["PreToolUse"].([]any), map[string]any{"matcher": askTool, "hooks": []any{ask}})
+	}
 	return hooks
 }
 
@@ -120,7 +133,7 @@ func hookEntries() map[string]any {
 func isNogtHook(h map[string]any) bool {
 	prog, _ := h["command"].(string)
 	args, _ := h["args"].([]any)
-	if len(args) != 1 || args[0] != "hook" {
+	if !(len(args) == 1 && args[0] == "hook") && !(len(args) == 2 && args[0] == "hook" && args[1] == "--ask") {
 		return false
 	}
 	base := prog[strings.LastIndexAny(prog, `/\`)+1:]
