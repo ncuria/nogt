@@ -4,11 +4,14 @@ package main
 // platform or machine can be debugged by pasting the output.
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -110,6 +113,7 @@ func indent(s string) string {
 // hookDiag: is Claude calling `nogt hook`, and do its events match the sessions the driver sees?
 func hookDiag(list []driver.Session) string {
 	var b strings.Builder
+	b.WriteString(hookInstalls())
 	path := hookDB()
 	st, err := os.Stat(path)
 	if err != nil {
@@ -144,11 +148,55 @@ func hookDiag(list []driver.Session) string {
 	}
 	events := hookEvents()
 	for _, s := range list {
+		agent := cmp.Or(s.Agent, "claude")
 		st := hookStatus(s.Pid, events)
 		if st == "" {
 			st = "no matching event (status comes from the screen)"
+			if agent == "codex" {
+				st += "; Codex runs nogt's hooks only once they're trusted in its /hooks"
+			}
 		}
-		fmt.Fprintf(&b, "\n         session %s (pid %d): %s", s.ID, s.Pid, st)
+		fmt.Fprintf(&b, "\n         session %s (%s, pid %d): %s", s.ID, agent, s.Pid, st)
 	}
 	return b.String()
+}
+
+// hookInstalls: whether nogt's hooks are in Claude's settings, and in Codex's hooks file where
+// Codex is installed. Ends with a line break and the indent the next line needs.
+func hookInstalls() string {
+	line := func(who, path string, ours func(map[string]any) bool) string {
+		b, err := os.ReadFile(path)
+		switch {
+		case os.IsNotExist(err):
+			return who + ": not installed (`nogt hook --install`)"
+		case err != nil:
+			return who + ": " + err.Error()
+		}
+		var settings struct {
+			Hooks map[string][]struct {
+				Hooks []map[string]any `json:"hooks"`
+			} `json:"hooks"`
+		}
+		if err := json.Unmarshal(b, &settings); err != nil {
+			return who + ": " + path + " is not valid JSON"
+		}
+		n := 0
+		for _, groups := range settings.Hooks {
+			for _, g := range groups {
+				if slices.ContainsFunc(g.Hooks, ours) {
+					n++
+					break
+				}
+			}
+		}
+		if n == 0 {
+			return who + ": not installed in " + path + " (`nogt hook --install`)"
+		}
+		return fmt.Sprintf("%s: installed for %d events in %s", who, n, path)
+	}
+	out := line("Claude Code", claudeSettings(), isNogtHook) + "\n         "
+	if _, err := os.Stat(filepath.Dir(codexHooksFile())); err == nil {
+		out += line("Codex", codexHooksFile(), isNogtCodexHook) + " (Codex runs them once they're trusted in its /hooks)\n         "
+	}
+	return out
 }

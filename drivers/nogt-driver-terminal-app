@@ -84,32 +84,36 @@ function lanIP() {
   return '';
 }
 
-// claude processes that have a terminal: { "/dev/ttysNNN": pid }. When one claude runs another
-// on the same terminal (claude -p from its Bash tool, say), the session is the outer one.
-function claudeProcs() {
-  const parent = {}, byTty = {}, nodes = [];
-  const add = (tty, pid) => (byTty['/dev/' + tty] = byTty['/dev/' + tty] || []).push(pid);
+// Agent processes (Claude Code or Codex) that have a terminal: { "/dev/ttysNNN": {pid, agent} }.
+// When one runs another on the same terminal (claude -p from its Bash tool, say), the session is
+// the outer one. Codex is a native binary named codex (an npm install's node launcher, where there
+// is one, starts it, and Codex's hooks run under the native one: so that's the session's pid).
+function agentProcs() {
+  const parent = {}, byTty = {}, nodes = [], agentOf = {};
+  const add = (tty, pid, agent) => { agentOf[pid] = agent; (byTty['/dev/' + tty] = byTty['/dev/' + tty] || []).push(pid); };
   sh('ps -axo pid=,ppid=,tty=,comm=').split('\n').forEach(r => {
     const m = r.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
     if (!m) return;
     parent[m[1]] = m[2];
     if (m[3] === '??') return;
     const name = m[4].split('/').pop();
-    if (name === 'claude') add(m[3], m[1]);            // the native install
-    else if (name === 'node') nodes.push([m[3], m[1]]); // maybe an npm install: its command line says
+    if (name === 'claude') add(m[3], m[1], 'claude');     // the native install
+    else if (name === 'codex') add(m[3], m[1], 'codex');
+    else if (name === 'node') nodes.push([m[3], m[1]]); // maybe an npm install of Claude: its command line says
   });
   if (nodes.length) {
     const args = {};
     sh('ps -axo pid=,args=').split('\n').forEach(r => { const m = r.trim().match(/^(\d+)\s+(.*)$/); if (m) args[m[1]] = m[2]; });
     // An npm install runs node on the @anthropic-ai/claude-code package; any other node isn't Claude.
-    for (const [tty, pid] of nodes) if (/@anthropic-ai\/claude-code(\/|\s|$)/.test(args[pid] || '')) add(tty, pid);
+    for (const [tty, pid] of nodes) if (/@anthropic-ai\/claude-code(\/|\s|$)/.test(args[pid] || '')) add(tty, pid, 'claude');
   }
   const out = {};
   for (const [tty, pids] of Object.entries(byTty)) {
     const mine = new Set(pids);
     const inner = pid => { for (let p = parent[pid], n = 0; p && p !== '0' && p !== '1' && n < 64; p = parent[p], n++) if (mine.has(p)) return true; return false; };
     const outer = pids.filter(p => !inner(p)).map(Number).sort((a, b) => a - b);
-    out[tty] = outer.length ? outer[0] : Math.min(...pids.map(Number));
+    const pid = outer.length ? outer[0] : Math.min(...pids.map(Number));
+    out[tty] = { pid, agent: agentOf[String(pid)] };
   }
   return out;
 }
@@ -144,11 +148,12 @@ function tail(text, n) {
 }
 
 function list(tailN) {
-  const procs = claudeProcs();
+  const procs = agentProcs();
   const live = tabs(tailN > 0).filter(t => procs[t.tty]);
   const times = ttyTimes(live.map(t => t.tty));
   return live.map(t => {
-    const s = { id: t.tty.slice(5), pid: procs[t.tty], cwd: cwdOf(procs[t.tty]), title: t.title,
+    const { pid, agent } = procs[t.tty];
+    const s = { id: t.tty.slice(5), pid, agent, cwd: cwdOf(pid), title: t.title,
                 last_output: (times[t.tty] || {}).out || 0, last_input: (times[t.tty] || {}).in || 0 };
     if (tailN > 0) s.tail = tail(t.text, tailN);
     return s;
@@ -160,17 +165,17 @@ function stdinText() {
   return ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)) || '';
 }
 
-// stillClaude: whether Claude still runs in that tab, checked just before typing. nogt checks
-// too, but a second or two earlier; if Claude exited in between, the text and its Return would
+// stillAgent: whether Claude or Codex still runs in that tab, checked just before typing. nogt
+// checks too, but a second or two earlier; if it exited in between, the text and its Return would
 // go to the shell instead. One ps for one tty takes a few milliseconds.
-function stillClaude(id) {
+function stillAgent(id) {
   const tty = devOf(id).replace('/dev/', '');
   return sh('ps -t ' + tty + ' -o comm=,args=').split('\n').some(l =>
-    /(^|\/)claude(\s|$)/.test(l) || /@anthropic-ai\/claude-code(\/|\s|$)/.test(l));
+    /(^|\/)(claude|codex)(\s|$)/.test(l) || /@anthropic-ai\/claude-code(\/|\s|$)/.test(l));
 }
 
 function mustBeClaude(id) {
-  if (!stillClaude(id)) throw new Error('Claude is no longer running in ' + id + '; nothing was typed');
+  if (!stillAgent(id)) throw new Error('Claude (or Codex) is no longer running in ' + id + '; nothing was typed');
 }
 
 function send(id, text, single) {

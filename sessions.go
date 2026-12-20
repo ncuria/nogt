@@ -8,6 +8,7 @@ package main
 // machine need one at most writeAge old, so input never lands in a tab whose claude has exited.
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -235,7 +236,7 @@ func (s *Sessions) local() ([]fleet.Session, error) {
 		seen := s.seenRunning[run]
 		s.runMu.Unlock()
 		out = append(out, fleet.Session{
-			ID: s.machine + ":" + d.ID, LocalID: d.ID, Machine: s.machine, Pid: d.Pid,
+			ID: s.machine + ":" + d.ID, LocalID: d.ID, Machine: s.machine, Pid: d.Pid, Agent: cmp.Or(d.Agent, "claude"),
 			Cwd: tildify(d.Cwd), Title: d.Title, Branch: s.branch.Get(d.Cwd),
 			Status: st, StatusSrc: src, Preview: preview(d.Tail, 14),
 			LastActive: lastActive(st, d.LastOutput, d.LastInput, lastHookTime(d.Pid, events), seen), LastInput: d.LastInput,
