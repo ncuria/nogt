@@ -44,9 +44,32 @@ func hookMain(args []string) {
 		}
 	}
 	defer os.Exit(0) // whatever happens, never fail or block Claude Code
-	if err := recordHook(os.Stdin); err != nil && os.Getenv("NOGT_HOOK_DEBUG") != "" {
+	err := recordHook(os.Stdin)
+	if err != nil && os.Getenv("NOGT_HOOK_DEBUG") != "" {
 		fmt.Fprintln(os.Stderr, "nogt hook:", err)
 	}
+	noteHookError(err)
+}
+
+// hookErrorFile: the hook's last failure to record an event, kept until one succeeds. A hook must
+// never fail Claude, so it says nothing there; nogt and nogt doctor read this instead.
+func hookErrorFile() string { return filepath.Join(nogtDir, "hook-error.txt") }
+
+func noteHookError(err error) {
+	if err == nil {
+		_ = os.Remove(hookErrorFile())
+		return
+	}
+	_ = os.WriteFile(hookErrorFile(), []byte(time.Now().Format("2006-01-02 15:04:05")+" "+err.Error()+"\n"), 0o600)
+}
+
+// hookError: the hook's last failure, if it hasn't succeeded since ("" if none).
+func hookError() string {
+	b, err := os.ReadFile(hookErrorFile())
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
 }
 
 // maxHookInput: the most of a hook's input that's read. A PostToolUse event carries the tool's
@@ -293,9 +316,30 @@ func recordHook(r io.Reader) error {
 	for i, x := range pids {
 		strs[i] = fmt.Sprint(x)
 	}
+	ts, chain := float64(time.Now().UnixNano())/1e9, ","+strings.Join(strs, ",")+","
 	_, err = db.Exec(`insert into events(ts, tty, pids, event, session_id, cwd, detail, input) values(?,?,?,?,?,?,?,?)`,
-		float64(time.Now().UnixNano())/1e9, tty, ","+strings.Join(strs, ",")+",", p.Event, p.Session, p.Cwd, detail, input)
+		ts, tty, chain, p.Event, p.Session, p.Cwd, detail, input)
+	if err != nil && strings.Contains(err.Error(), "no such column") { // status matters more than a question's input
+		_, err = db.Exec(`insert into events(ts, tty, pids, event, session_id, cwd, detail) values(?,?,?,?,?,?,?)`,
+			ts, tty, chain, p.Event, p.Session, p.Cwd, detail)
+	}
 	return err
+}
+
+// hasColumn: the table has that column.
+func hasColumn(db *sql.DB, table, column string) bool {
+	rows, err := db.Query(`select name from pragma_table_info(?)`, table)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if rows.Scan(&name) == nil && name == column {
+			return true
+		}
+	}
+	return false
 }
 
 // walkAncestry follows parents from pid: the chain up to and including the nearest claude (or up
@@ -344,8 +388,15 @@ func prepareHookDB(db *sql.DB) error {
 			return err
 		}
 	}
-	if v < 2 { // a question prompt's input (see recordHook)
-		if _, err := db.Exec(`alter table events add column input text; pragma user_version = 2;`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+	// A question prompt's input (see recordHook). The column itself is checked, not the version:
+	// a database has been seen at version 2 without it, and then every insert failed.
+	if !hasColumn(db, "events", "input") {
+		if _, err := db.Exec(`alter table events add column input text`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
+	if v < 2 {
+		if _, err := db.Exec(`pragma user_version = 2`); err != nil {
 			return err
 		}
 	}
