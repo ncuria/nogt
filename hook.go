@@ -128,9 +128,23 @@ func isNogtHook(h map[string]any) bool {
 	return base == "nogt" || base == "nogt.exe" || base == filepath.Base(self)
 }
 
+// isNogtCodexHook recognizes the hook nogt writes in Codex's file (see codexHookEntries): one
+// command line, the quoted program and "hook". (In Claude's settings that form isn't nogt's.)
+func isNogtCodexHook(h map[string]any) bool {
+	prog, _ := h["command"].(string)
+	p, ok := strings.CutSuffix(prog, " hook")
+	if !ok || h["args"] != nil {
+		return false
+	}
+	if len(p) >= 2 && p[0] == '\'' && p[len(p)-1] == '\'' {
+		p = strings.ReplaceAll(p[1:len(p)-1], `'\''`, "'")
+	}
+	return isNogtHook(map[string]any{"command": p, "args": []any{"hook"}})
+}
+
 // withoutNogt removes nogt's commands from a list of hook groups, keeping every other hook. A
 // group is dropped only when nogt's commands were all it had.
-func withoutNogt(groups []any) []any {
+func withoutNogt(groups []any, ours func(map[string]any) bool) []any {
 	kept := []any{}
 	for _, g := range groups {
 		m, ok := g.(map[string]any)
@@ -141,7 +155,7 @@ func withoutNogt(groups []any) []any {
 		}
 		var others []any
 		for _, h := range hs {
-			if hm, _ := h.(map[string]any); !isNogtHook(hm) {
+			if hm, _ := h.(map[string]any); !ours(hm) {
 				others = append(others, h)
 			}
 		}
@@ -175,8 +189,69 @@ func claudeSettings() string {
 
 // installHooks merges (or removes) nogt's hooks in Claude Code's user settings (claudeSettings).
 // Other settings and other hooks are kept; a backup is written first; running it twice changes nothing.
+// installHooks adds nogt's hooks (or removes them) for Claude Code, and for Codex where it's
+// installed (it has a ~/.codex). Each file keeps everything else in it, with a backup first.
 func installHooks(add bool) error {
-	path := claudeSettings()
+	n, err := installHookFile(claudeSettings(), hookEntries(), isNogtHook, add)
+	if err != nil {
+		return err
+	}
+	if n > 0 && add {
+		fmt.Printf("installed nogt hooks for Claude Code (%d events) -> %s\n", n, hookProgram())
+		fmt.Println("New Claude sessions use them; in a running session, open /hooks to reload.")
+	}
+	cx := codexHooksFile()
+	if _, err := os.Stat(filepath.Dir(cx)); err != nil {
+		return nil // no Codex here
+	}
+	n, err = installHookFile(cx, codexHookEntries(), isNogtCodexHook, add)
+	if err != nil {
+		return fmt.Errorf("installing the hooks for Codex: %w", err)
+	}
+	if n > 0 && add {
+		fmt.Printf("installed nogt hooks for Codex (%d events) -> %s\n", n, hookProgram())
+		fmt.Println("Codex runs them only once they're trusted: open /hooks in Codex and trust them (again after nogt moves).")
+		if b, err := os.ReadFile(filepath.Join(filepath.Dir(cx), "config.toml")); err == nil && strings.Contains(string(b), "[hooks") {
+			fmt.Println("Note: your Codex config.toml also declares hooks; Codex warns about two formats in one place, but runs both.")
+		}
+	}
+	return nil
+}
+
+// codexHooksFile: Codex's own hooks file ($CODEX_HOME/hooks.json, or ~/.codex/hooks.json).
+func codexHooksFile() string {
+	dir := os.Getenv("CODEX_HOME")
+	if dir == "" {
+		dir = filepath.Join(home, ".codex")
+	}
+	return filepath.Join(dir, "hooks.json")
+}
+
+// codexHookEventNames: the Codex events status comes from (claude.go, hookStatusOf).
+var codexHookEventNames = []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SessionEnd"}
+
+// codexHookEntries: Codex runs a hook's command through a shell, so it's one string: the program,
+// quoted, and "hook". No matcher: every tool.
+func codexHookEntries() map[string]any {
+	cmd := []any{map[string]any{"type": "command", "command": shellQuote(hookProgram()) + " hook"}}
+	hooks := map[string]any{}
+	for _, e := range codexHookEventNames {
+		hooks[e] = []any{map[string]any{"hooks": cmd}}
+	}
+	return hooks
+}
+
+// shellQuote: s as one word for a POSIX shell.
+func shellQuote(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-") == "" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// installHookFile puts nogt's entries into a settings file's "hooks" (or takes them out), and
+// says how many events it installed (0 when nothing changed).
+func installHookFile(path string, entries map[string]any, ours func(map[string]any) bool, add bool) (int, error) {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real // a settings file linked from elsewhere (a dotfiles folder) is changed where it lives
 	}
@@ -184,22 +259,22 @@ func installHooks(add bool) error {
 	orig, err := os.ReadFile(path)
 	if !add && os.IsNotExist(err) {
 		fmt.Println("no change:", path, "doesn't exist") // nothing to remove; don't create it
-		return nil
+		return 0, nil
 	}
 	if err == nil {
 		if err := json.Unmarshal(orig, &settings); err != nil {
-			return fmt.Errorf("%s is not valid JSON (%v); not touching it", path, err)
+			return 0, fmt.Errorf("%s is not valid JSON (%v); not touching it", path, err)
 		}
 	} else if !os.IsNotExist(err) {
-		return err
+		return 0, err
 	}
 	hooks, _ := settings["hooks"].(map[string]any)
 	if hooks == nil {
 		hooks = map[string]any{}
 	}
-	for e, mine := range hookEntries() {
+	for e, mine := range entries {
 		list, _ := hooks[e].([]any)
-		kept := withoutNogt(list)
+		kept := withoutNogt(list, ours)
 		if add {
 			kept = append(kept, mine.([]any)...)
 		}
@@ -219,15 +294,15 @@ func installHooks(add bool) error {
 	enc.SetEscapeHTML(false) // keep && and < > in other hooks' commands as they were written
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(settings); err != nil {
-		return err
+		return 0, err
 	}
 	out := buf.Bytes()
 	if string(out) == string(orig) {
 		fmt.Println("no change:", path)
-		return nil
+		return 0, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
+		return 0, err
 	}
 	mode := os.FileMode(0o600) // a new file is yours alone; an existing one keeps its permissions
 	if orig != nil {
@@ -238,33 +313,32 @@ func installHooks(add bool) error {
 		// backup of the file as it was before nogt touched it.
 		bak, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".bak-nogt-"+time.Now().Format("20060102-150405")+"-*")
 		if err != nil {
-			return err
+			return 0, err
 		}
 		_, err = bak.Write(orig)
 		if err = errors.Join(err, bak.Close()); err != nil {
-			return err
+			return 0, err
 		}
 		fmt.Println("backup:", bak.Name())
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-nogt-*")
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer os.Remove(tmp.Name()) // gone after the rename; cleans up after a failure
 	_, err = tmp.Write(out)
 	if err = errors.Join(err, tmp.Chmod(mode), tmp.Close()); err != nil {
-		return err
+		return 0, err
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
-		return err
+		return 0, err
 	}
-	if add {
-		fmt.Printf("installed nogt hooks (%d events) in %s -> %s\n", len(hookEventNames), path, hookProgram())
-		fmt.Println("New Claude sessions use them; in a running session, open /hooks to reload.")
-	} else {
+	if !add {
 		fmt.Println("removed nogt hooks from", path)
+		return 0, nil
 	}
-	return nil
+	fmt.Println("wrote", path)
+	return len(entries), nil
 }
 
 func recordHook(r io.Reader) error {
@@ -354,7 +428,7 @@ func walkAncestry(pid int, lookup func(int) (ppid int, tty, name string, ok bool
 	inClaude := false
 	for pid > 1 && !seen[pid] && len(pids) < 64 {
 		ppid, t, name, ok := lookup(pid)
-		isClaude := ok && name == "claude" && len(pids) > 0
+		isClaude := ok && (name == "claude" || name == "codex") && len(pids) > 0 // Codex's hooks run under its native binary, as Claude's under claude
 		if inClaude && !isClaude {
 			break // above the claude that ran this hook
 		}

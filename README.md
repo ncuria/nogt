@@ -30,7 +30,7 @@ Run `claude` in Terminal.app or PowerShell. nogt discovers your Claude sessions,
 ## What you get
 - **Every session at a glance:**
   - grouped by status, machine, parent folder, or recent activity;
-  - "needs you" first, with a two-line preview, branch and last-active time per session;
+  - "needs you" first, with a two-line preview, branch and last-active time per session, and whether it's Claude Code or Codex;
   - search and filter chips.
 - **A session view:**
   - the live screen, with scrollback;
@@ -76,7 +76,7 @@ Open that link on your phone, on the same network, and let your password manager
   ```
   At login a Terminal window opens and starts nogt with Terminal's permission; it can be closed. If nogt is already running, the second one just exits.
 
-**Optional, improved status tracking:** `~/.nogt/bin/nogt hook --install` adds nogt's hooks to Claude Code's settings.
+**Optional, improved status tracking:** `~/.nogt/bin/nogt hook --install` adds nogt's hooks to Claude Code's settings, and to Codex's `~/.codex/hooks.json` if Codex is installed. Codex runs them only once you've trusted them in its `/hooks` screen.
 - **Where:** `~/.claude/settings.json`, or in the folder `CLAUDE_CONFIG_DIR` names, if you set one. A settings file that's a link (into a dotfiles folder, say) is changed where it lives, and its backup goes there too.
 - **What's kept:** your other settings and hooks, including ones that share a group with nogt's. A backup comes first: `settings.json.bak-nogt-<time>-<n>`, next to your settings; delete it once you're happy.
 - **What changes:** the file is rewritten in its own layout (key order and indentation may change); its permissions stay as they were. Your settings themselves are unchanged.
@@ -141,7 +141,7 @@ Use a private overlay network (Tailscale, WireGuard or Twingate), not port forwa
 | `nogt serve [flags]` | the web UI and API; a hub for the machines that join it |
 | `nogt join <hub> <join-code>` | join a hub; on a machine already running nogt, switch it to a new code |
 | `nogt install` / `uninstall` | Windows: stay connected in the background (a per-user scheduled task) |
-| `nogt hook --install` / `--uninstall` / `--print-config` | Claude Code hooks for improved status tracking |
+| `nogt hook --install` / `--uninstall` / `--print-config` | Claude Code (and Codex) hooks for improved status tracking |
 | `nogt doctor` | check this machine's driver and hooks, step by step |
 | `nogt url` | the login link for this machine's page (it holds the token) |
 | `nogt machine add <name> [--replace]` / `list` / `remove <name>` | on the hub: the join command for a new machine (or a new code for one); the machines; revoke one |

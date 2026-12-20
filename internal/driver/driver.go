@@ -51,7 +51,8 @@ type Session struct {
 	Title      string `json:"title"`
 	LastOutput int64  `json:"last_output"`
 	LastInput  int64  `json:"last_input"`
-	Tail       string `json:"tail"` // with list --tail: the screen's last lines
+	Tail       string `json:"tail"`            // with list --tail: the screen's last lines
+	Agent      string `json:"agent,omitempty"` // "claude" or "codex"; a driver that doesn't say runs Claude
 }
 
 // Options are what the driver runner needs from its host program.

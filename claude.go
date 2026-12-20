@@ -23,6 +23,9 @@ var (
 	// The cursor on a numbered option of a menu, at the start of its line: ❯, or, where the
 	// console font has no ❯ (Windows), an indented > (unindented, > is Claude's input box).
 	menuCursor = regexp.MustCompile(`(?m)^(\s*❯|\s+>)\s*[1-9]\.\s`)
+	// Codex's approval prompt ("Would you like to run the following command?"): its options are
+	// numbered, with › on the highlighted one (its message box also starts with ›, unnumbered).
+	codexMenu  = regexp.MustCompile(`(?m)^\s*›\s*[1-9]\.\s`)
 	permission = regexp.MustCompile(`(?i)permission`)
 )
 
@@ -102,6 +105,8 @@ func screenStatus(tail string) string {
 	switch {
 	case strings.Contains(t, "Do you want to") && menuCursor.MatchString(t):
 		return fleet.StatusNeedsApproval
+	case strings.Contains(t, "Would you like to") && codexMenu.MatchString(t):
+		return fleet.StatusNeedsApproval
 	case strings.Contains(t, "esc to interrupt"):
 		return fleet.StatusRunning
 	}
@@ -111,6 +116,8 @@ func screenStatus(tail string) string {
 var hookStatusOf = map[string]string{
 	"SessionStart": fleet.StatusIdle, "UserPromptSubmit": fleet.StatusRunning, "PreToolUse": fleet.StatusRunning,
 	"PostToolUse": fleet.StatusRunning, "Stop": fleet.StatusDone, "SessionEnd": fleet.StatusEnded,
+	// Codex's: an approval prompt appears; one is declined, or a turn stopped.
+	"PermissionRequest": fleet.StatusNeedsApproval, "Interrupt": fleet.StatusIdle,
 }
 
 type hookEvent struct {
