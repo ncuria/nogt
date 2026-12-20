@@ -391,17 +391,17 @@ function renderControls() {
   const toggle = (list, v) => { const i = list.indexOf(v); i < 0 ? list.push(v) : list.splice(i, 1); saveView(); renderControls(); renderList(); };
   const nNeeds = count(needsYou);
   if (nNeeds || view.needs) chip('needs you', nNeeds, view.needs, 'attn', () => { view.needs = !view.needs; saveView(); renderControls(); renderList(); });
+  const names = [...new Set(sessions.map(s => s.machine))].sort();
+  if (names.length > 1) {
+    if (chips.children.length) chips.append(el('span', 'chip sep', '·'));
+    names.forEach(m => chip(m, count(s => s.machine === m), view.machines.includes(m), '', () => toggle(view.machines, m)));
+  }
   // Claude and Codex: only when both run (or one is picked, so it can be unpicked).
   const agents = [...new Set(sessions.map(agentName))].sort();
   if (agents.length > 1 || view.agents.length) {
     if (chips.children.length) chips.append(el('span', 'chip sep', '·'));
     [...new Set([...agents, ...view.agents])].sort().forEach(a =>
       chip(a, count(s => agentName(s) === a), view.agents.includes(a), '', () => toggle(view.agents, a)));
-  }
-  const names = [...new Set(sessions.map(s => s.machine))].sort();
-  if (names.length > 1) {
-    if (chips.children.length) chips.append(el('span', 'chip sep', '·'));
-    names.forEach(m => chip(m, count(s => s.machine === m), view.machines.includes(m), '', () => toggle(view.machines, m)));
   }
   if (chips.children.length) chips.append(el('span', 'chip sep', '·'));
   [...new Set(sessions.map(parent).filter(Boolean))].sort().forEach(a =>
