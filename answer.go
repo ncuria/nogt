@@ -77,12 +77,18 @@ type wizState struct {
 	summary  map[string]string // the Submit step: header -> the answer it shows
 }
 
+// The prompt's marks, as macOS and Windows draw them: Windows consoles get plain fallbacks
+// (> for ❯, √ for ✔, [ ] for ☐), as terminal programs commonly do there.
 var (
-	rowRe  = regexp.MustCompile(`^\s*(❯)?\s*(\d+)\.\s*(\[[ ✔]\]\s*)?(.*?)\s*$`)
-	nextRe = regexp.MustCompile(`^\s*(❯)?\s*Next\s*$`)
+	rowRe  = regexp.MustCompile(`^\s*([❯>])?\s*(\d+)\.\s*(\[[ ✔√×xX]\]\s*|[☐☒]\s*)?(.*?)\s*$`)
+	nextRe = regexp.MustCompile(`^\s*([❯>])?\s*Next\s*$`)
 	sumRe  = regexp.MustCompile(`^\s*([^:]{1,40}):\s{2,}(.*?)\s*$`)
-	tickRe = regexp.MustCompile(`\[✔\]\s*(.*?)\s*$`)
+	tickRe = regexp.MustCompile(`(?:\[[✔√×xX]\]|☒)\s*(.*?)\s*$`)
 )
+
+// tickMarks: an answered question in the tab row, before its header (Windows: "[√] Q1 Moons")
+// or after it (macOS: "Color ✔").
+var tickMarks = []string{"[✔]", "[√]", "[×]", "[x]", "✔", "√", "☒"}
 
 // readWizard reads the state of the prompt for these questions from a screen's text. Only a tab
 // row naming each question's header in order, then Submit, counts as the wizard: anything else
@@ -105,7 +111,7 @@ func readWizard(screen string, qs []askQuestion) wizState {
 		if strings.Contains(l, "Submit answers") {
 			st.cur = len(qs)
 		}
-		if strings.Contains(l, "esc to cancel") && strings.Contains(l, "enter to submit") {
+		if low := strings.ToLower(l); strings.Contains(low, "esc to cancel") && strings.Contains(low, "enter to submit") {
 			st.typing = true
 		}
 	}
@@ -152,13 +158,28 @@ func readWizard(screen string, qs []askQuestion) wizState {
 func tabRow(l string, qs []askQuestion, answered []bool) bool {
 	at := 0
 	marks := make([]bool, len(qs))
+	ticked := func(s string, prefix bool) bool {
+		s = strings.TrimSpace(s)
+		for _, m := range tickMarks {
+			if (prefix && strings.HasPrefix(s, m)) || (!prefix && strings.HasSuffix(s, m)) {
+				return true
+			}
+		}
+		return false
+	}
+	boxes := strings.Contains(l, "[") || strings.ContainsAny(l, "☐☒") // boxed headers, marked before them
 	for i, q := range qs {
 		j := strings.Index(l[at:], q.Header)
 		if q.Header == "" || j < 0 {
 			return false
 		}
+		before := l[at : at+j]
 		at += j + len(q.Header)
-		marks[i] = strings.HasPrefix(strings.TrimLeft(l[at:], " "), "✔")
+		if boxes { // Windows: each header's box comes before it (the √ after the last is Submit's)
+			marks[i] = ticked(before, false)
+		} else {
+			marks[i] = ticked(l[at:], true)
+		}
 	}
 	if !strings.Contains(l[at:], "Submit") {
 		return false
@@ -169,7 +190,7 @@ func tabRow(l string, qs []askQuestion, answered []bool) bool {
 	for _, q := range qs {
 		rest = strings.Replace(rest, q.Header, "", 1)
 	}
-	for _, tok := range []string{"Submit", "Ask", "✔", "←", "→", "☐", "☒"} {
+	for _, tok := range []string{"Submit", "Ask", "[ ]", "[✔]", "[√]", "[×]", "[x]", "✔", "√", "←", "→", "☐", "☒"} {
 		rest = strings.ReplaceAll(rest, tok, "")
 	}
 	if strings.TrimSpace(rest) != "" {
