@@ -881,7 +881,8 @@ func (sv *Server) input(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	s.invalidate() // status likely changed
+	noteSent(local) // nogt's input: if Claude asks next, it's answered through nogt (askwait.go)
+	s.invalidate()  // status likely changed
 	writeRaw(w, raw)
 }
 

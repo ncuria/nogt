@@ -14,6 +14,7 @@ type askingRec struct {
 }
 
 func noteViewed(string)                                         {}
+func noteSent(string)                                           {}
 func askHook(io.Reader, io.Writer)                              {}
 func hookAsking(string) (askingRec, bool)                       { return askingRec{}, false }
 func handToHook(string, []askQuestion, answerReq) (bool, error) { return false, nil }
