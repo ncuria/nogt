@@ -116,6 +116,9 @@ func hookDiag(list []driver.Session) string {
 		return "no hook database at " + path + ": Claude hasn’t run `nogt hook` here (run `nogt hook --install`, then use a session)"
 	}
 	fmt.Fprintf(&b, "%s (%d bytes, written %s ago)", path, st.Size(), time.Since(st.ModTime()).Round(time.Second))
+	if e := hookError(); e != "" {
+		fmt.Fprintf(&b, "\n         FAIL the hook's last event wasn't recorded: %s", e)
+	}
 	db, err := sql.Open("sqlite", sqliteURI(path, "_pragma=busy_timeout(1000)")) // read only in practice (see hookEvents)
 	if err != nil {
 		return b.String() + "; cannot open: " + err.Error()

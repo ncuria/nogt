@@ -181,6 +181,11 @@ func hookEvents() []hookEvent {
 	}
 	db := eventsDB
 	eventsMu.Unlock()
+	if e := hookError(); e != "" {
+		logOnce("hook-error", "Claude's hook couldn't record an event (status comes from the screen until it can): "+e)
+	} else {
+		logOnce("hook-error", "")
+	}
 
 	// The newest event per session: SQLite returns the other (bare) columns from the row where
 	// max(id) is found. That's documented SQLite behavior, not an accident.

@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -373,5 +374,41 @@ func TestAskOnScreen(t *testing.T) {
 	}
 	if askOnScreen(q, screenGone) || askOnScreen(q, "") || askOnScreen([]byte(`{"questions":[]}`), screenFirst) || askOnScreen([]byte(`nonsense`), screenFirst) {
 		t.Error("no prompt on screen, or no questions: none")
+	}
+}
+
+// A database at version 2 without the input column (seen on a real machine, after which every
+// hook event was lost) is repaired by the next hook, and no event is lost on the way.
+func TestHookRepairsMissingColumn(t *testing.T) {
+	os.Remove(hookDB())
+	t.Cleanup(func() { closeEvents(); os.Remove(hookDB()) })
+	db, err := sql.Open("sqlite", sqliteURI(hookDB(), ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`create table events(id integer primary key, ts real, tty text, event text, session_id text, cwd text, detail text, pids text); pragma user_version = 2;`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	in, _ := json.Marshal(askInput{Questions: testQs})
+	b, _ := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": askTool, "tool_input": json.RawMessage(in)})
+	if err := recordHook(bytes.NewReader(b)); err != nil {
+		t.Fatalf("the hook on a damaged database: %v", err)
+	}
+	if q := pendingQuestion(os.Getpid(), hookEvents()); q == nil {
+		t.Error("repaired: the question is kept")
+	}
+}
+
+// A hook that can't record leaves its error for nogt and nogt doctor; the next success clears it.
+func TestHookErrorIsKept(t *testing.T) {
+	t.Cleanup(func() { os.Remove(hookErrorFile()) })
+	noteHookError(fmt.Errorf("no such column: input"))
+	if e := hookError(); !strings.Contains(e, "no such column: input") {
+		t.Errorf("kept: %q", e)
+	}
+	noteHookError(nil)
+	if e := hookError(); e != "" {
+		t.Errorf("cleared: %q", e)
 	}
 }
