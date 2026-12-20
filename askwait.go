@@ -3,7 +3,8 @@
 package main
 
 // Phone answers through the hook (macOS and Linux). When Claude asks its multiple-choice
-// questions (AskUserQuestion) while the session is open on a phone, nogt's second PreToolUse hook
+// questions (AskUserQuestion) and the last input to the session came from nogt (or the session is
+// open on a phone right now), nogt's second PreToolUse hook
 // (`nogt hook --ask`) waits for the phone's answers and returns them to Claude, which then shows
 // no prompt at all: no keys, no screen reading. Any key typed in that terminal releases the wait,
 // and the prompt opens there as usual; so does a wait that times out. Measured on Claude Code
@@ -12,6 +13,8 @@ package main
 // The hook and the machine's nogt are separate processes; they meet in ~/.nogt/ask/, one set of
 // files per terminal (its tty name):
 //   <tty>.viewed   touched when a phone reads that session's screen (noteViewed)
+//   <tty>.sent     touched when nogt types into that terminal (noteSent): if nothing was typed
+//                  there since, the last input was nogt's, so whoever sent it answers through nogt
 //   <tty>.asking   a waiting hook: its process, its Claude's process chain, the questions
 //   <tty>.answer   the phone's answers (or a cancel), written by /api/answer for the hook to return
 //   <tty>.declined a wait ended by Esc at the terminal (Claude declined and stopped the hook):
@@ -35,6 +38,7 @@ import (
 
 var (
 	viewedFresh  = 8 * time.Second        // a phone read the screen this recently: someone's looking
+	sentGrace    = 3 * time.Second        // nogt's own typing registers as input up to this long after it's noted
 	askWaitFor   = 2 * time.Minute        // the longest a hook holds Claude for the phone
 	declineQuiet = 5 * time.Minute        // after an Esc, no waiting for that terminal for this long
 	askPoll      = 200 * time.Millisecond // how often a waiting hook looks for an answer or a key
@@ -79,6 +83,29 @@ func noteViewed(local string) {
 		_ = os.MkdirAll(filepath.Dir(p), 0o700)
 		_ = os.WriteFile(p, nil, 0o600)
 	}
+}
+
+// noteSent: nogt just typed into this terminal (a message or keys).
+func noteSent(local string) {
+	if !ttyNameRe.MatchString(local) {
+		return
+	}
+	p := askFile(local, "sent")
+	now := time.Now()
+	if os.Chtimes(p, now, now) != nil {
+		_ = os.MkdirAll(filepath.Dir(p), 0o700)
+		_ = os.WriteFile(p, nil, 0o600)
+	}
+}
+
+// lastInputFromNogt: nothing was typed at the terminal (dev) since nogt last typed into it.
+func lastInputFromNogt(tty, dev string) bool {
+	st, err := os.Stat(askFile(tty, "sent"))
+	if err != nil {
+		return false
+	}
+	in := lastInput(dev)
+	return !in.IsZero() && !in.After(st.ModTime().Add(sentGrace))
 }
 
 func alive(pid int) bool { return pid > 0 && syscall.Kill(pid, 0) == nil }
@@ -136,8 +163,8 @@ func waitForPhone(tty, dev, pids string, input json.RawMessage, w io.Writer) {
 		}
 		_ = os.Remove(asking)
 	}
-	if fresh(declined, declineQuiet) || !fresh(askFile(tty, "viewed"), viewedFresh) {
-		return // declined lately, or nobody's looking on a phone: the prompt opens as usual
+	if fresh(declined, declineQuiet) || !(lastInputFromNogt(tty, dev) || fresh(askFile(tty, "viewed"), viewedFresh)) {
+		return // declined lately, or the last input was typed at the terminal and nobody's looking: the prompt opens there
 	}
 	var in askInput
 	if json.Unmarshal(input, &in) != nil || len(in.Questions) == 0 {

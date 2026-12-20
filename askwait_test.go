@@ -166,3 +166,25 @@ func TestAskHookInstalled(t *testing.T) {
 		t.Fatalf("the questions' hook: %+v", pre)
 	}
 }
+
+// The last input came from nogt: the hook holds even with no phone looking. Typed at the terminal
+// since: it doesn't.
+func TestHookHoldsAfterNogtsInput(t *testing.T) {
+	tty, dev, input := askSetup(t)
+	askWaitFor, askPoll = 5*time.Second, 10*time.Millisecond
+
+	noteSent(tty) // nogt typed the message that led to the questions; the device's last input is older
+	done := wait(tty, dev, input)
+	waitAsking(t, tty)
+	handToHook(tty, testQs, answerReq{Cancel: true})
+	if out := <-done; !strings.Contains(out, "permissionDecision") {
+		t.Errorf("after nogt's input, the hook holds: %q", out)
+	}
+
+	later := time.Now().Add(10 * time.Second) // then someone typed at the terminal
+	os.Chtimes(dev, later, later)
+	t0 := time.Now()
+	if out := <-wait(tty, dev, input); out != "" || time.Since(t0) > time.Second {
+		t.Errorf("typed at the terminal since: no hold: %q after %v", out, time.Since(t0))
+	}
+}
