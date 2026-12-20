@@ -217,6 +217,14 @@ func installHooks(add bool) error {
 	if _, err := os.Stat(filepath.Dir(cx)); err != nil {
 		return nil // no Codex here
 	}
+	if runtime.GOOS == "windows" {
+		// Codex on Windows takes a command of its own (commandWindows), and nogt doesn't follow
+		// Codex sessions in Windows consoles yet (design.md, Next): none written there.
+		if add {
+			fmt.Println("Codex: nogt doesn't follow Codex sessions on Windows yet; its hooks aren't installed")
+		}
+		return nil
+	}
 	n, err = installHookFile(cx, codexHookEntries(), isNogtCodexHook, add)
 	if err != nil {
 		return fmt.Errorf("installing the hooks for Codex: %w", err)

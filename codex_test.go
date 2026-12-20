@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -29,11 +30,18 @@ func TestInstallCodexHooks(t *testing.T) {
 		t.Fatal("without ~/.codex, nothing is written for Codex")
 	}
 
-	// Codex, with a hook of its own: nogt's are added beside it.
+	// Codex, with a hook of its own: nogt's are added beside it (not on Windows, where Codex
+	// takes another form of command and nogt doesn't follow Codex yet).
 	os.MkdirAll(filepath.Dir(cx), 0o700)
 	os.WriteFile(cx, []byte(`{"description": "mine", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}}`), 0o600)
 	if err := installHooks(true); err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		if b, _ := os.ReadFile(cx); strings.Contains(string(b), "hook\"") {
+			t.Errorf("no Codex hooks on Windows: %s", b)
+		}
+		return
 	}
 	read := func() (map[string]any, map[string]any) {
 		var m map[string]any
@@ -48,8 +56,21 @@ func TestInstallCodexHooks(t *testing.T) {
 	if m["description"] != "mine" {
 		t.Error("the file's other keys stay")
 	}
+	ours := func(e string) int { // nogt's hooks in an event's groups, as nogt itself recognizes them
+		n := 0
+		groups, _ := hooks[e].([]any)
+		for _, g := range groups {
+			hs, _ := g.(map[string]any)["hooks"].([]any)
+			for _, h := range hs {
+				if hm, _ := h.(map[string]any); isNogtCodexHook(hm) && hm["command"] == shellQuote(hookProgram())+" hook" {
+					n++
+				}
+			}
+		}
+		return n
+	}
 	for _, e := range codexHookEventNames {
-		if !strings.Contains(asJSON(hooks[e]), shellQuote(hookProgram())+" hook") {
+		if ours(e) != 1 {
 			t.Errorf("%s: nogt's hook is missing: %s", e, asJSON(hooks[e]))
 		}
 	}
@@ -63,7 +84,7 @@ func TestInstallCodexHooks(t *testing.T) {
 
 	// Again: no duplicates. Then removed: only nogt's go.
 	installHooks(true)
-	if _, hooks = read(); strings.Count(asJSON(hooks["PreToolUse"]), " hook") != 1 {
+	if _, hooks = read(); ours("PreToolUse") != 1 {
 		t.Errorf("installing twice doesn't duplicate: %s", asJSON(hooks["PreToolUse"]))
 	}
 	if err := installHooks(false); err != nil {

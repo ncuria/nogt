@@ -76,7 +76,7 @@ Open that link on your phone, on the same network, and let your password manager
   ```
   At login a Terminal window opens and starts nogt with Terminal's permission; it can be closed. If nogt is already running, the second one just exits.
 
-**Optional, improved status tracking:** `~/.nogt/bin/nogt hook --install` adds nogt's hooks to Claude Code's settings, and to Codex's `~/.codex/hooks.json` if Codex is installed. Codex runs them only once you've trusted them in its `/hooks` screen.
+**Optional, improved status tracking:** `~/.nogt/bin/nogt hook --install` adds nogt's hooks to Claude Code's settings, and, on macOS and Linux, to Codex's `~/.codex/hooks.json` if Codex is installed. Codex runs them only once you've trusted them in its `/hooks` screen.
 - **Where:** `~/.claude/settings.json`, or in the folder `CLAUDE_CONFIG_DIR` names, if you set one. A settings file that's a link (into a dotfiles folder, say) is changed where it lives, and its backup goes there too.
 - **What's kept:** your other settings and hooks, including ones that share a group with nogt's. A backup comes first: `settings.json.bak-nogt-<time>-<n>`, next to your settings; delete it once you're happy.
 - **What changes:** the file is rewritten in its own layout (key order and indentation may change); its permissions stay as they were. Your settings themselves are unchanged.
