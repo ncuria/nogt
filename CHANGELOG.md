@@ -11,7 +11,7 @@ All notable changes, newest first. The format follows [Keep a Changelog](https:/
 ### Added
 - **Answering Claude's multiple-choice questions from the phone.** When Claude asks several at once, **Answer** opens them as a form, with each option's description and a field for your own answer. nogt types the answers into Claude's prompt, checking the screen as it goes, and submits once the prompt's own summary matches; **Cancel questions** declines them. The terminal shows the prompt as usual meanwhile. Needs the hooks.
 - **Keys 4 and 5,** for prompts with more options.
-- **Answering Claude's questions without the terminal prompt,** on macOS and Linux: when the session is open on your phone as Claude asks, its hook holds the questions for your answers and passes them straight to Claude. The terminal says so, and any key there brings the prompt back to the desk. Run `nogt hook --install` again to add this hook.
+- **Answering Claude's questions without the terminal prompt,** on macOS and Linux: when your last message to that session came through nogt, or it's open on your phone as Claude asks, its hook holds the questions for your answers (for up to two minutes) and passes them straight to Claude. The terminal says so, and any key there brings the prompt back to the desk. Run `nogt hook --install` again to add this hook.
 
 ## 0.2.1 (2026-12-08)
 
