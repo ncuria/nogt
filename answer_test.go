@@ -412,3 +412,43 @@ func TestHookErrorIsKept(t *testing.T) {
 		t.Errorf("cleared: %q", e)
 	}
 }
+
+// The prompt as a Windows console draws it (Claude Code 2.1.353 on Windows 11, captured through
+// nogt): > for ❯, √ for ✔, boxes before the headers, arrows at the ends, and its own last rows.
+var winQs = []askQuestion{
+	{Question: "Which planet in our solar system has the most confirmed moons?", Header: "Q1 Moons", Options: []askOption{{"Jupiter", ""}, {"Saturn", ""}, {"Uranus", ""}, {"Neptune", ""}}},
+	{Question: "What does HTTP stand for?", Header: "Q2 HTTP", Options: []askOption{{"a", ""}, {"b", ""}}},
+	{Question: "Who painted The Starry Night?", Header: "Q3 Painting", Options: []askOption{{"a", ""}, {"b", ""}}},
+}
+
+const screenWindows = `> Oh, I wanted to see the wizard
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  [ ] Q1 Moons  [ ] Q2 HTTP  [ ] Q3 Painting  √ Submit  →
+Which planet in our solar system has the most confirmed moons?
+> 1. Jupiter
+     The largest planet
+  2. Saturn
+     The ringed planet
+  3. Uranus
+     The sideways-tilted ice giant
+  4. Neptune
+     The farthest planet
+  5. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  6. Chat about this
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel`
+
+func TestReadWizardWindows(t *testing.T) {
+	st := readWizard(screenWindows, winQs)
+	if !st.open || st.cur != 0 || st.cursor != 0 || st.typing || slices.Contains(st.answered, true) {
+		t.Errorf("the Windows prompt: %+v", st)
+	}
+	answered := strings.Replace(screenWindows, "[ ] Q1 Moons", "[√] Q1 Moons", 1)
+	if st := readWizard(answered, winQs); !st.answered[0] || st.answered[1] {
+		t.Errorf("an answered question, marked before its header: %+v", st.answered)
+	}
+	q, _ := json.Marshal(askInput{Questions: winQs})
+	if !askOnScreen(q, screenWindows) {
+		t.Error("the session shows its question")
+	}
+}
