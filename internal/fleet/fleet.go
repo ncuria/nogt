@@ -36,6 +36,7 @@ type Session struct {
 	LocalID    string   `json:"local_id"` // the driver's own id (a tty, a pid, a pane)
 	Machine    string   `json:"machine"`  // set by the hub: a machine doesn't name itself
 	Pid        int      `json:"pid"`
+	Agent      string   `json:"agent,omitempty"` // "claude" or "codex" (empty: Claude, from a machine whose nogt doesn't say)
 	Cwd        string   `json:"cwd"`
 	Title      string   `json:"title"`
 	Branch     string   `json:"branch"`

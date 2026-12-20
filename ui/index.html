@@ -408,16 +408,18 @@ function sessionLink(cls, s) {
   const a = el('a', cls + (needsYou(s) ? ' attn' : '') + (s.offline ? ' off' : ''));
   a.href = '#/' + s.id + (s.pid ? '@' + s.pid : '');
   // Named by what matters (not by the whole screen preview inside it).
-  a.setAttribute('aria-label', [folder(s), s.offline ? 'offline' : LABEL[s.status] || s.status, s.machine].join(', '));
+  a.setAttribute('aria-label', [folder(s), agentName(s), s.offline ? 'offline' : LABEL[s.status] || s.status, s.machine].join(', '));
   return a;
 }
 const lastLines = (s, n) => (s.preview || []).slice(-n).join('\n');
+// The agent a session runs: Claude Code, or Codex. A machine whose nogt doesn't say runs Claude.
+const agentName = s => s.agent === 'codex' ? 'Codex' : 'Claude';
 
 function card(s) {
   const c = sessionLink('card', s);
   const top = el('div', 'row');
   top.append(el('span', 'name', folder(s)), el('span', 'ago', ago(s.last_active)), pill(s));
-  const sub = [view.by !== 'machine' && s.machine, view.by !== 'parent' && parent(s), s.branch].filter(Boolean);
+  const sub = [agentName(s), view.by !== 'machine' && s.machine, view.by !== 'parent' && parent(s), s.branch].filter(Boolean);
   c.append(top, el('div', 'sub', sub.join(' · ')));
   if ((s.preview || []).length) c.append(el('div', 'preview', lastLines(s, 2)));
   return c;
@@ -427,7 +429,7 @@ function dotClass(s) { return 'dot ' + (s.offline ? '' : needsYou(s) ? 'attn' : 
 
 function rowItem(s) {
   const r = sessionLink('rowitem', s);
-  const sub = [view.by !== 'machine' && s.machine, s.branch].filter(Boolean).join(' · ');
+  const sub = [agentName(s), view.by !== 'machine' && s.machine, s.branch].filter(Boolean).join(' · ');
   r.append(el('span', dotClass(s)), el('span', 'name', folder(s)), el('span', 'sub', sub), el('span', 'ago', ago(s.last_active)));
   return r;
 }
@@ -436,7 +438,7 @@ function tile(s) {
   const t = sessionLink('tile', s);
   const top = el('div', 'row');
   top.append(el('span', dotClass(s)), el('span', 'name', folder(s)), el('span', 'ago', ago(s.last_active)), pill(s));
-  const sub = [view.by !== 'machine' && s.machine, view.by !== 'parent' && parent(s), s.branch].filter(Boolean);
+  const sub = [agentName(s), view.by !== 'machine' && s.machine, view.by !== 'parent' && parent(s), s.branch].filter(Boolean);
   t.append(top, el('div', 'sub', sub.join(' · ')), el('pre', null, lastLines(s, 10)));
   return t;
 }
@@ -658,7 +660,7 @@ function composerBusy(busy) {
 function sessionHeader() {
   const s = sessions.find(x => x.id === current);
   $('#title').textContent = s ? folder(s) : current;
-  $('#dsub').textContent = s ? [s.machine, s.cwd, s.branch, s.local_id, s.offline ? 'offline' : LABEL[s.status] || s.status].filter(Boolean).join(' · ') : current;
+  $('#dsub').textContent = s ? [agentName(s), s.machine, s.cwd, s.branch, s.local_id, s.offline ? 'offline' : LABEL[s.status] || s.status].filter(Boolean).join(' · ') : current;
   updateAsk(s);
 }
 
