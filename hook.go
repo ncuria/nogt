@@ -152,7 +152,8 @@ func isNogtCodexHook(h map[string]any) bool {
 	if len(p) >= 2 && p[0] == '\'' && p[len(p)-1] == '\'' {
 		p = strings.ReplaceAll(p[1:len(p)-1], `'\''`, "'")
 	}
-	return isNogtHook(map[string]any{"command": p, "args": []any{"hook"}})
+	// A compound command can end in /nogt hook too. Require exactly one quoted program.
+	return prog == shellQuote(p)+" hook" && isNogtHook(map[string]any{"command": p, "args": []any{"hook"}})
 }
 
 // withoutNogt removes nogt's commands from a list of hook groups, keeping every other hook. A
