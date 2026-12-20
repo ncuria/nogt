@@ -718,7 +718,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ````
 
-## modernc.org/sqlite@v1.63.0
+## modernc.org/sqlite@v1.64.0
 
 `LICENSE`:
 
