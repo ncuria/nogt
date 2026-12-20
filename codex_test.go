@@ -17,7 +17,9 @@ import (
 
 func TestInstallCodexHooks(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	t.Setenv("CODEX_HOME", "")
+	if os.Getenv("CODEX_HOME") != "" {
+		t.Fatal("TestMain must clear CODEX_HOME before running hook tests")
+	}
 	cx := codexHooksFile()
 	t.Cleanup(func() { os.RemoveAll(filepath.Dir(cx)); os.RemoveAll(filepath.Join(home, ".claude")) })
 
@@ -103,7 +105,10 @@ func TestCodexHookRecognized(t *testing.T) {
 			t.Errorf("%q is nogt's", h["command"])
 		}
 	}
-	for _, c := range []string{"nogt-notify hook", "nogt hooks", "say done", "/a/nogtx hook"} {
+	for _, c := range []string{
+		"nogt-notify hook", "nogt hooks", "say done", "/a/nogtx hook",
+		"echo audit && /usr/local/bin/nogt hook", "'echo' audit && '/my tools/nogt' hook",
+	} {
 		if isNogtCodexHook(map[string]any{"command": c}) {
 			t.Errorf("%q isn't nogt's", c)
 		}

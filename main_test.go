@@ -42,6 +42,7 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("HOME", dir)
 	os.Unsetenv("CLAUDE_CONFIG_DIR") // so no test can reach the developer's real Claude settings
+	os.Unsetenv("CODEX_HOME")
 	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	useHome(dir)
