@@ -1,10 +1,10 @@
 # nogt
 
-**Watch and nudge your Claude Code sessions on all your machines, from your phone or any browser.**
+**Watch and nudge your Claude Code and Codex sessions on all your machines, from your phone or any browser.**
 
-Run `claude` in Terminal.app or PowerShell. nogt discovers your Claude sessions, streams them over your LAN or Tailscale/WireGuard network, lets you review and interact with them, and alerts you when an agent gets stuck on a permission prompt: no `tmux`, no IDE wrappers, and no cloud relays.
+Run `claude` in Terminal.app or PowerShell, or `codex` in Terminal.app. nogt discovers your sessions, streams them over your LAN or Tailscale/WireGuard network, lets you review and interact with them, and alerts you when an agent gets stuck on a permission prompt: no `tmux`, no IDE wrappers, and no cloud relays.
 
-- **No change to how you run Claude:** nogt reads and types into Terminal.app through its scripting (JXA) on macOS, and the console itself through `AttachConsole` on Windows.
+- **No change to how you run your agents:** nogt reads and types into Terminal.app through its scripting (JXA) on macOS, and the console itself through `AttachConsole` on Windows.
 - **Single ~13 MB binary:** self-contained Go executable with embedded UI, platform drivers, and TLS fleet management.
 - **Built for mobile:** one-tap permission keys, live git diffs, and push notifications when a session needs you.
 
@@ -35,7 +35,7 @@ Run `claude` in Terminal.app or PowerShell. nogt discovers your Claude sessions,
 - **A session view:**
   - the live screen, with scrollback;
   - a message box (sending always submits);
-  - the keys Claude asks for:
+  - the keys a prompt asks for:
 
     | Platform | Keys |
     |---|---|
@@ -47,11 +47,11 @@ Run `claude` in Terminal.app or PowerShell. nogt discovers your Claude sessions,
   - **Files:** the session's git repo, read-only. Browse it a folder at a time, with what's changed since the last commit (with diffs) at the top, and a count on each folder of what changed inside it; or search the folder you're in and everything below it. Markdown such as a README is formatted for reading. Files git tracks or would add; **Ignored** also lists what git ignores, and opening one of those asks you to confirm it's you.
 - **Works while you're away:** on a locked Mac or a disconnected Windows session, without stealing focus. It keeps machines awake (the display can still sleep).
 - **Notifications and a home-screen app:** add nogt to your home screen and tap the bell to be told when a session needs you. Needs HTTPS; on iPhone, open it from the home screen. Alerts say only which machine and folder, and travel encrypted through your device vendor's push service.
-- **Improved status tracking, optionally:** from Claude Code hooks. Without hooks, it's read from the screen.
+- **Improved status tracking, optionally:** from Claude Code's or Codex's hooks. Without hooks, it's read from the screen.
 - **All your machines in one place:** each machine joins your hub by connecting out to it, so it needs no open port, whether it's on your desk, behind NAT or in the cloud. **Update** buttons ship new builds to every machine.
 
 ## Quick start: one Mac
-Requirements: macOS, with Claude Code running in **Terminal.app**. In Terminal.app, download nogt from the latest release and check it against the release's checksums (`nogt-darwin-amd64` on an Intel Mac):
+Requirements: macOS, with Claude Code or Codex running in **Terminal.app**. In Terminal.app, download nogt from the latest release and check it against the release's checksums (`nogt-darwin-amd64` on an Intel Mac):
 ```sh
 mkdir -p ~/.nogt/bin && cd ~/.nogt/bin
 curl -fsSLO https://github.com/ncuria/nogt/releases/latest/download/nogt-darwin-arm64 \
@@ -141,7 +141,7 @@ Use a private overlay network (Tailscale, WireGuard or Twingate), not port forwa
 | `nogt serve [flags]` | the web UI and API; a hub for the machines that join it |
 | `nogt join <hub> <join-code>` | join a hub; on a machine already running nogt, switch it to a new code |
 | `nogt install` / `uninstall` | Windows: stay connected in the background (a per-user scheduled task) |
-| `nogt hook --install` / `--uninstall` / `--print-config` | Claude Code (and Codex) hooks for improved status tracking |
+| `nogt hook --install` / `--uninstall` / `--print-config` | Claude Code and Codex hooks for improved status tracking |
 | `nogt doctor` | check this machine's driver and hooks, step by step |
 | `nogt url` | the login link for this machine's page (it holds the token) |
 | `nogt machine add <name> [--replace]` / `list` / `remove <name>` | on the hub: the join command for a new machine (or a new code for one); the machines; revoke one |
@@ -155,6 +155,8 @@ Useful `serve` flags: `--driver none` (hub only), `--behind-proxy`, `--tls-dir` 
 | macOS, Terminal.app | `terminal-app` (JXA) | Terminal's `do script … in tab`. Works locked, no focus. Every key is followed by Return. | daily use |
 | Windows, PowerShell (console or Windows Terminal) | `windows-console` (PowerShell + inline C#) | console input events through `AttachConsole`. Works disconnected, no focus. | limited testing |
 
+Codex sessions are found on macOS (Terminal.app) for now; on Windows, Claude Code's.
+
 Drivers are separate programs speaking a small JSON contract, so a new terminal or platform never touches the core.
 
 **Not supported (yet):** iTerm2, Ghostty, VS Code's terminal, and Linux terminals. A Linux machine can be a hub without terminals of its own (the container, or `nogt serve`, which uses no driver on Linux). A `tmux` driver for Linux and WSL is planned (`docs/design.md`, "Next").
@@ -165,7 +167,7 @@ Drivers are separate programs speaking a small JSON contract, so a new terminal 
 - **Session managers and mobile clients** (such as Happy, Claude Squad or Agent of Empires) do more, but you start your agents through them, often with a wrapper, tmux, worktrees or a relay. nogt only attaches to the terminals you already use.
 
 ## Security
-Anyone holding a machine's web token can type into its Claude sessions, so **treat the token as a password**:
+Anyone holding a machine's web token can type into its sessions, so **treat the token as a password**:
 - keep nogt on your LAN or an overlay network;
 - use HTTPS for anything that leaves the LAN.
 
@@ -182,7 +184,7 @@ The details, including what each credential can do, are in [SECURITY.md](SECURIT
 | `hub.json`, `join-tokens.json`, `tls/self.key` | on the hub: how machines reach it, a hash of each join code, and its TLS key |
 | `push.json`, `vapid.pem` | on the hub: devices with notifications on, and the key that signs them |
 | `settings.json`, `passkeys.json` | on the hub: the Settings page's options, and the public keys of your passkeys |
-| `nogt.db` | Claude Code hook events (last 7 days), when the hooks are installed |
+| `nogt.db` | hook events from Claude Code and Codex (last 7 days), when the hooks are installed |
 | `web.log`, `nogt.log` | logs (capped at 10 MB, with one older copy); they never hold the token |
 | `nogt-run-*.pid`, `start-nogt.command` | `nogt run`'s process ID, and the launcher from "Start it at login" if you made one |
 | `bin/`, `dist/`, `drivers/` | the program, builds for other machines, and the unpacked drivers |
