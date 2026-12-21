@@ -2,11 +2,11 @@
 
 All notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.3.1 (2026-12-21)
 
 ### Fixed
 - **Windows: guided answers stopped at the last step,** reporting empty answers, because a Windows console shows the summary before Submit differently. nogt now reads it there and submits.
-- **A question from Claude showed as idle** when its status came from the screen (no hook event for it), on macOS and Windows. It now shows as waiting on you.
+- **A question from Claude showed as idle or running,** not waiting on you: a single question (its hook says only that a tool started), or any question when there was no hook event for it. With Claude's question prompt on screen, on macOS or Windows, the session now waits on you.
 
 ## 0.3.0 (2026-12-20)
 
