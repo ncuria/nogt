@@ -60,7 +60,11 @@ func TestScreenStatus(t *testing.T) {
 		"Do you want to see more?\n  1. maybe\n  2. not a menu":                         "idle",           // prose, no ❯ cursor
 		" Do you want to proceed?\n   1. Yes\n ❯ 2. Yes, and don’t ask again\n   3. No": "needs_approval", // the cursor moved
 		"✶ Thinking… (12s · esc to interrupt)":                                          "running",
-		"✻ Worked for 3s · done 10:00 AM":                                               "idle",
+		// Claude's question prompt: on macOS, and in a Windows console (win1, Claude Code 2.1.353).
+		"Which color?\n❯ 1. Red\n  2. Green\n\nEnter to select · ↑/↓ to navigate · Esc to cancel":                                                                                     "waiting",
+		" [ ] Bonus Q\n\nWhat is the hardest natural substance on Earth?\n\n> 1. Diamond\n     Crystallized carbon\n  2. Quartz\n\nEnter to select · ↑/↓ to navigate · Esc to cancel": "waiting",
+		"Press enter to select a file, esc to cancel (from the docs)\n  1. not highlighted":                                                                                           "idle", // the hint quoted, no option highlighted
+		"✻ Worked for 3s · done 10:00 AM": "idle",
 		// Windows, where the console font has no ❯ (as read from a real session):
 		" Do you want to create hello.TXT?\n > 1. Yes\n   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)\n   3. No\n\n Esc to cancel · Tab to amend": "needs_approval",
 		// A message typed into the input box isn't a menu, nor is a quoted list:
