@@ -454,7 +454,7 @@ func TestReadWizardWindows(t *testing.T) {
 	}
 }
 
-// The Submit step as a Windows console draws it (win1, Claude Code 2.1.353): each question after
+// The Submit step as a Windows console draws it (Claude Code 2.1.353): each question after
 // a dot, its answer on the next line after an arrow.
 const screenWindowsSubmit = `> Oh, I wanted to see the wizard
 
