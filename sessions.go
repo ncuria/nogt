@@ -217,6 +217,10 @@ func (s *Sessions) local() ([]fleet.Session, error) {
 		if st == "" || (st == fleet.StatusNeedsApproval && d.Tail != "" && screenStatus(d.Tail) != fleet.StatusNeedsApproval) {
 			st, src = screenStatus(d.Tail), "screen"
 		}
+		// Claude's question prompt on screen: the hook only said a tool started ("running").
+		if st == fleet.StatusRunning && screenStatus(d.Tail) == fleet.StatusWaiting {
+			st, src = fleet.StatusWaiting, "screen"
+		}
 		question := pendingQuestion(d.Pid, events)
 		if question != nil && !askOnScreen(question, d.Tail) {
 			question = nil // answered or cancelled already (a cancel sends no hook event), or not drawn yet
