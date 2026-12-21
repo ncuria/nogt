@@ -83,6 +83,9 @@ var (
 	rowRe  = regexp.MustCompile(`^\s*([❯>])?\s*(\d+)\.\s*(\[[ ✔√×xX]\]\s*|[☐☒]\s*)?(.*?)\s*$`)
 	nextRe = regexp.MustCompile(`^\s*([❯>])?\s*Next\s*$`)
 	sumRe  = regexp.MustCompile(`^\s*([^:]{1,40}):\s{2,}(.*?)\s*$`)
+	// A Windows console's Submit step: "● <question>", then "→ <answer>" on the next line.
+	sumQRe = regexp.MustCompile(`^\s*●\s*(.*?)\s*$`)
+	sumARe = regexp.MustCompile(`^\s*→\s*(.*?)\s*$`)
 	tickRe = regexp.MustCompile(`(?:\[[✔√×xX]\]|☒)\s*(.*?)\s*$`)
 )
 
@@ -93,6 +96,17 @@ var tickMarks = []string{"[✔]", "[√]", "[×]", "[x]", "✔", "√", "☒"}
 // readWizard reads the state of the prompt for these questions from a screen's text. Only a tab
 // row naming each question's header in order, then Submit, counts as the wizard: anything else
 // on screen is not it.
+// questionAt: which question a line shows (its text, or the start of it when it wraps), or -1.
+func questionAt(l string, qs []askQuestion) int {
+	t := strings.TrimSpace(l)
+	for i, q := range qs {
+		if t != "" && (t == strings.TrimSpace(q.Question) || (len(t) >= 15 && strings.HasPrefix(strings.TrimSpace(q.Question), t))) {
+			return i
+		}
+	}
+	return -1
+}
+
 func readWizard(screen string, qs []askQuestion) wizState {
 	st := wizState{cur: -1, cursor: -1, answered: make([]bool, len(qs)), ticked: map[string]bool{}, summary: map[string]string{}}
 	lines := strings.Split(screen, "\n")
@@ -116,22 +130,24 @@ func readWizard(screen string, qs []askQuestion) wizState {
 		}
 	}
 	if st.cur < 0 {
-	find:
 		for _, l := range rest {
-			t := strings.TrimSpace(l)
-			for i, q := range qs {
-				if t != "" && (t == strings.TrimSpace(q.Question) || (len(t) >= 15 && strings.HasPrefix(strings.TrimSpace(q.Question), t))) {
-					st.cur = i
-					break find
-				}
+			if i := questionAt(l, qs); i >= 0 {
+				st.cur = i
+				break
 			}
 		}
 	}
-	row := 0
+	row, sumQ := 0, -1
 	for _, l := range rest {
 		if st.cur == len(qs) {
 			if m := sumRe.FindStringSubmatch(l); m != nil {
 				st.summary[strings.TrimSpace(m[1])] = m[2]
+			}
+			if m := sumQRe.FindStringSubmatch(l); m != nil {
+				sumQ = questionAt(m[1], qs)
+			} else if m := sumARe.FindStringSubmatch(l); m != nil && sumQ >= 0 {
+				st.summary[qs[sumQ].Header] = m[1]
+				sumQ = -1
 			}
 		}
 		if m := rowRe.FindStringSubmatch(l); m != nil {
