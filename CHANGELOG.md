@@ -6,6 +6,7 @@ All notable changes, newest first. The format follows [Keep a Changelog](https:/
 
 ### Fixed
 - **Windows: guided answers stopped at the last step,** reporting empty answers, because a Windows console shows the summary before Submit differently. nogt now reads it there and submits.
+- **A question from Claude showed as idle** when its status came from the screen (no hook event for it), on macOS and Windows. It now shows as waiting on you.
 
 ## 0.3.0 (2026-12-20)
 
