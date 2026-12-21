@@ -27,6 +27,9 @@ var (
 	// numbered, with › on the highlighted one (its message box also starts with ›, unnumbered).
 	codexMenu  = regexp.MustCompile(`(?m)^\s*›\s*[1-9]\.\s`)
 	permission = regexp.MustCompile(`(?i)permission`)
+	// The highlighted option of Claude's question prompt: ❯ on macOS, > in a Windows console (at the
+	// line's start there).
+	askCursor = regexp.MustCompile(`(?m)^\s*[❯>]\s*[1-9]\.\s`)
 )
 
 // preview returns the last n meaningful lines: Claude's input box (between the last two rules)
@@ -100,6 +103,13 @@ func lastLines(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
+// askPrompt: Claude's question prompt is on screen (its hint says "enter to select … esc to
+// cancel", lower case on macOS, capitalized in a Windows console, and an option is highlighted).
+func askPrompt(t string) bool {
+	low := strings.ToLower(t)
+	return strings.Contains(low, "enter to select") && strings.Contains(low, "esc to cancel") && askCursor.MatchString(t)
+}
+
 func screenStatus(tail string) string {
 	t := lastLines(tail, 25)
 	switch {
@@ -109,6 +119,8 @@ func screenStatus(tail string) string {
 		return fleet.StatusNeedsApproval
 	case strings.Contains(t, "esc to interrupt"):
 		return fleet.StatusRunning
+	case askPrompt(t):
+		return fleet.StatusWaiting
 	}
 	return fleet.StatusIdle
 }
