@@ -215,6 +215,10 @@
   .chip.attn { border-color: var(--amber); color: var(--amber); }
   .chip.attn.on { background: var(--amber); color: var(--bg); }
   .chip.sep { border: 0; background: none; color: var(--mute); padding-inline: .1rem; }
+  .chiprow { display: flex; align-items: center; gap: .35rem; }
+  .chiprow .chips { flex: 1; min-width: 0; }
+  .chip.clear { margin-top: .35rem; }   /* beside the chips, so it stays in view however far they scroll */
+  .chip.clear:disabled { color: var(--mute); }
   .ago { color: var(--mute); font-size: .75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
   h2 .gsub { text-transform: none; letter-spacing: 0; font-weight: 500; }
 </style>
@@ -236,7 +240,7 @@
       <div class="seg icons" id="style" role="group" aria-label="List style"></div>
       <div class="seg" id="groupby" role="group" aria-label="Group by"></div>
     </div>
-    <div class="chips" id="chips"></div>
+    <div class="chiprow"><div class="chips" id="chips"></div><button class="chip clear" id="clear" disabled>clear</button></div>
   </section>
   <section id="list"><div class="empty">Loading…</div></section>
   <footer id="ver"></footer>
@@ -343,6 +347,10 @@ const GROUPINGS = {
              sort: (a, b) => (b.last_active || 0) - (a.last_active || 0) || alpha(a, b) },
 };
 
+// clear: always shown, active while anything filters the list.
+const filtered = () => !!(view.machines.length || view.parents.length || view.agents.length || view.needs || view.q);
+const syncClear = () => { $('#clear').disabled = !filtered(); };
+
 function matches(s) {
   if (view.needs && !needsYou(s)) return false;
   if (view.agents.length && !view.agents.includes(agentName(s))) return false;
@@ -406,9 +414,7 @@ function renderControls() {
   if (chips.children.length) chips.append(el('span', 'chip sep', '·'));
   [...new Set(sessions.map(parent).filter(Boolean))].sort().forEach(a =>
     chip(a, count(s => parent(s) === a), view.parents.includes(a), '', () => toggle(view.parents, a)));
-  if (view.machines.length || view.parents.length || view.agents.length || view.needs || view.q) {
-    chip('clear', null, null, '', () => { Object.assign(view, { q: '', machines: [], parents: [], agents: [], needs: false }); $('#q').value = ''; saveView(); renderControls(); renderList(); });
-  }
+  syncClear();
 }
 
 // Each session in the list is a link to it, with the pid of the Claude it shows.
@@ -1497,7 +1503,8 @@ function snapBack() {
 $('#text').addEventListener('blur', () => setTimeout(snapBack, 80));
 if (window.visualViewport) visualViewport.addEventListener('resize', () => setTimeout(snapBack, 80));
 $('#q').value = view.q;
-$('#q').addEventListener('input', e => { view.q = e.target.value.trim(); saveView(); renderList(); });
+$('#clear').onclick = () => { Object.assign(view, { q: '', machines: [], parents: [], agents: [], needs: false }); $('#q').value = ''; saveView(); renderControls(); renderList(); };
+$('#q').addEventListener('input', e => { view.q = e.target.value.trim(); saveView(); syncClear(); renderList(); });
 document.addEventListener('keydown', e => { if (e.key === '/' && !current && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') { e.preventDefault(); $('#q').focus(); } });
 
 // The sticky controls and the toast sit just under the header, whatever height it has.
