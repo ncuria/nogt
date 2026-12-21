@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -417,8 +418,8 @@ func TestHookErrorIsKept(t *testing.T) {
 // nogt): > for ❯, √ for ✔, boxes before the headers, arrows at the ends, and its own last rows.
 var winQs = []askQuestion{
 	{Question: "Which planet in our solar system has the most confirmed moons?", Header: "Q1 Moons", Options: []askOption{{"Jupiter", ""}, {"Saturn", ""}, {"Uranus", ""}, {"Neptune", ""}}},
-	{Question: "What does HTTP stand for?", Header: "Q2 HTTP", Options: []askOption{{"a", ""}, {"b", ""}}},
-	{Question: "Who painted The Starry Night?", Header: "Q3 Painting", Options: []askOption{{"a", ""}, {"b", ""}}},
+	{Question: `What does "HTTP" stand for?`, Header: "Q2 HTTP", Options: []askOption{{"HyperText Transfer Protocol", ""}, {"b", ""}}},
+	{Question: "Who painted The Starry Night?", Header: "Q3 Painting", Options: []askOption{{"Vincent van Gogh", ""}, {"b", ""}}},
 }
 
 const screenWindows = `> Oh, I wanted to see the wizard
@@ -450,5 +451,41 @@ func TestReadWizardWindows(t *testing.T) {
 	q, _ := json.Marshal(askInput{Questions: winQs})
 	if !askOnScreen(q, screenWindows) {
 		t.Error("the session shows its question")
+	}
+}
+
+// The Submit step as a Windows console draws it (win1, Claude Code 2.1.353): each question after
+// a dot, its answer on the next line after an arrow.
+const screenWindowsSubmit = `> Oh, I wanted to see the wizard
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  [×] Q1 Moons  [×] Q2 HTTP  [×] Q3 Painting  √ Submit  →
+
+Review your answers
+
+ ● Which planet in our solar system has the most confirmed moons?
+   → Jupiter
+ ● What does "HTTP" stand for?
+   → HyperText Transfer Protocol
+ ● Who painted The Starry Night?
+   → Vincent van Gogh
+
+> 1. Submit answers
+  2. Cancel`
+
+func TestReadWizardWindowsSubmit(t *testing.T) {
+	st := readWizard(screenWindowsSubmit, winQs)
+	if !st.open || st.cur != len(winQs) || st.cursor != 0 {
+		t.Errorf("the Windows Submit step: %+v", st)
+	}
+	want := map[string]string{"Q1 Moons": "Jupiter", "Q2 HTTP": "HyperText Transfer Protocol", "Q3 Painting": "Vincent van Gogh"}
+	if !maps.Equal(st.summary, want) {
+		t.Errorf("summary %q, want %q", st.summary, want)
+	}
+	// A narrow console wraps a long question: its first line still names it.
+	wrapped := strings.Replace(screenWindowsSubmit, " ● Which planet in our solar system has the most confirmed moons?",
+		" ● Which planet in our solar system has\n   the most confirmed moons?", 1)
+	if got := readWizard(wrapped, winQs).summary["Q1 Moons"]; got != "Jupiter" {
+		t.Errorf("a wrapped question: %q", got)
 	}
 }
